@@ -57,7 +57,7 @@ const ACTIONS = {
   buy: (g, key, { render, b }) => { const up = UPGRADES.find((u) => u.key === key); if (!g.buy(up)) { b.classList.remove('nope'); void b.offsetWidth; b.classList.add('nope'); haptic.warn(); return; } render(); closeSheet(); g.tab = 'shelter'; g.nav(); g.toast({ icon: up.icon, title: up.title, text: 'Готово. Приют стал чуть больше похож на дом.', reward: { rep: up.rep }, ms: 4000 }); },
   paint: (g, p, { render }) => { g.paint(p); render(); },
   sleep: (g) => g.sleep(),
-  waitEve: (g) => { closeSheet(); g.nextPhase(); },
+  waitEve: (g) => { closeSheet(); g.tab = 'shelter'; g.nav(); g.nextPhase(); if (Math.random() < 0.6) setTimeout(() => { if (!g.busy && !document.querySelector('#scene.show')) g.randomEvent(); }, 2200); },
   share: (g) => { share('Я восстанавливаю старый приют для собак. Загляни в гости, там для тебя гостинец. «Приют»: каждой лапе нужен дом.', 'gift' + g.state.code); g.shareBonus(); },
   story: (g) => { if (!shareStory('Мой приют на Садовой, 7. Каждой лапе нужен дом.')) share('Мой приют на Садовой, 7. Каждой лапе нужен дом.', 'gift' + g.state.code); g.shareBonus(); },
   home: () => addHome(),
@@ -170,7 +170,7 @@ const VIEWS = {
     const up = (u) => { const done = st.build[u.key], can = st.build.clean && st.coins >= u.cost; return `<div class="up ${done ? 'done' : ''}"><i>${icon(u.icon)}</i><div><b>${u.title}</b><p>${u.text}</p></div>${done ? `<span class="up-done">${icon('check')}</span>` : `<button class="price ${can ? '' : 'cant'}" data-do="${st.build.clean ? 'buy:' + u.key : ''}">${icon('coin')}${u.cost}</button>`}</div>`; };
     return `${head('Развитие приюта', level[0])}
       <div class="rep-card"><div>${icon('rep')}<b>${st.rep}</b><span>репутация</span></div><div class="tbar rep"><i style="width:${Math.min(100, (st.rep / level[1]) * 100)}%"></i></div><p>${st.rep >= 90 ? 'Выше только небо. И крыша с огоньками.' : `До следующей ступени: ${Math.max(0, level[1] - st.rep)}. Репутация растёт от заботы, а не от скорости.`}</p></div>
-      ${!st.build.clean ? `<div class="note-card">${icon('leaf')}<p>Сначала расчистите двор от бурьяна. Потом можно будет строить.</p></div>` : ''}
+      ${!st.build.clean ? `<div class="note-card">${icon('leaf')}<p>${['feed', 'bed', 'sleep'].includes(st.step) ? g.earlyHint() + ' Строить можно будет с утра, когда расчистите двор.' : 'Сначала расчистите двор от бурьяна: нажимайте на заросли во дворе. Потом можно будет строить.'}</p></div>` : ''}
       <h4 class="sec">Обустройство</h4>
       <div class="ups">${open.map(up).join('')}</div>
       <h4 class="sec">Цвет крыши</h4>

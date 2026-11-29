@@ -117,6 +117,8 @@ export function openCare(game, key) {
   drawRig('sit');
   const setMood = (m, ms) => { rig.setAttribute('class', m); clearTimeout(setMood.t); if (ms) setMood.t = setTimeout(() => { rig.setAttribute('class', baseMood()); if (pose !== 'sit' && ds.patience > 0) drawRig('sit'); }, ms); };
   const baseMood = () => (ds.trust >= 50 ? 'calm' : 'calm');
+  // what a tired dog still allows: a meal now, attention later
+  const tired = () => { const canEat = (ds.fed || 0) < 2 && st.supplies > 0; return `${L.tired} <i class="say-hint">${st.step === 'bed' ? 'Теперь ему нужно место для сна. Вернитесь во двор и нажмите на будку.' : st.step === 'sleep' ? 'Пора и вам. Вернитесь во двор и нажмите на дом.' : canEat ? 'Покормить можно и сейчас: «Кормить».' : st.phase === 'night' ? 'Внимание вернётся утром. Лечь спать можно в доме.' : 'Внимание вернётся в следующую часть дня. Время можно скоротать за чаем в доме.'}</i>`; };
   const say = (t) => { line.classList.remove('in'); void line.offsetWidth; line.innerHTML = `<p>${t}</p>`; line.classList.add('in'); };
   const hud = () => {
     const lv = trustLevel(ds.trust);
@@ -125,7 +127,7 @@ export function openCare(game, key) {
     $('#carePat').innerHTML = Array.from({ length: 5 }, (_, i) => `<i class="${i < ds.patience ? 'on' : ''}">${icon('paw')}</i>`).join('');
   };
   hud();
-  say(ds.patience > 0 ? L.intro[(Math.random() * L.intro.length) | 0] : L.tired);
+  say(ds.patience > 0 ? L.intro[(Math.random() * L.intro.length) | 0] : tired());
   const hmap = info.hmap || {};
   if (hmap.dusk && (time === 'sunset' || time === 'night') && !ds.habits.includes(hmap.dusk)) { ds.habits.push(hmap.dusk); game.addTrust(key, 4); setTimeout(() => game.discover(key, hmap.dusk), 1200); }
   if (ds.patience <= 0) { drawRig('sleep'); }
@@ -147,7 +149,7 @@ export function openCare(game, key) {
     const n = ds.used[id] || 0; ds.used[id] = n + 1;
     const base = { love: 7, like: 5, ok: 3, meh: 1, no: 0, fear: 0 }[pref] || 0;
     let gain = Math.round(base / (1 + n * 0.8));
-    ds.patience = Math.max(0, ds.patience - (pref === 'fear' ? 2 : 1));
+    if (!id.startsWith('food_')) ds.patience = Math.max(0, ds.patience - (pref === 'fear' ? 2 : 1));
     if (opts.habit && !ds.habits.includes(opts.habit)) { ds.habits.push(opts.habit); gain += 5; setTimeout(() => game.discover(key, opts.habit), 900); }
     if (opts.bonus) gain += opts.bonus;
     if (pref === 'no') gain = 0;
@@ -155,10 +157,10 @@ export function openCare(game, key) {
     if (gain > 0) { for (let i = 0; i < Math.min(5, 1 + gain / 2); i++) setTimeout(() => particle(60 + Math.random() * 40, 20 + Math.random() * 20, 'heart'), i * 120); haptic.good(); sound.ui('good'); if (pref === 'love') sound.woof(true); }
     else if (pref === 'fear') { haptic.warn(); sound.ui('bad'); } else { haptic.soft(); sound.ui('soft'); }
     hud(); game.save();
-    if (ds.patience <= 0) setTimeout(() => { say(L.tired); drawRig('sleep'); rig.setAttribute('class', 'sleepy'); }, 3200);
+    if (ds.patience <= 0) setTimeout(() => { say(tired()); drawRig('sleep'); rig.setAttribute('class', 'sleepy'); }, 3200);
     game.checkProgress();
   };
-  const canAct = () => { if (busy) return false; if (ds.patience <= 0) { say(L.tired); haptic.soft(); return false; } return true; };
+  const canAct = () => { if (busy) return false; if (ds.patience <= 0) { say(tired()); haptic.soft(); return false; } return true; };
 
   const pet = (zone) => {
     const pref = info.zones[zone];
@@ -175,7 +177,8 @@ export function openCare(game, key) {
   };
 
   const feed = (food) => {
-    if (!canAct()) return;
+    // a meal never depends on the attention budget: a sleepy dog still eats
+    if (busy) return;
     if (st.supplies <= 0) { say(L.nosupplies); return; }
     if (ds.fed >= 2) { say('Миска ещё полная. Аппетит на сегодня закончился.'); return; }
     busy = true; st.supplies--; ds.fed = (ds.fed || 0) + 1; game.hud();
@@ -251,7 +254,7 @@ export function openCare(game, key) {
     }
   };
   const dogEl = $('#careDog');
-  dogEl.addEventListener('pointerdown', (e) => { down = true; lx = e.clientX; ly = e.clientY; dogEl.setPointerCapture(e.pointerId); if (tool === 'hand' && ds.patience <= 0) say(L.tired); sound.ensure(); });
+  dogEl.addEventListener('pointerdown', (e) => { down = true; lx = e.clientX; ly = e.clientY; dogEl.setPointerCapture(e.pointerId); if (tool === 'hand' && ds.patience <= 0) say(tired()); sound.ensure(); });
   dogEl.addEventListener('pointermove', onMove);
   const up = () => { down = false; rig.classList.remove('happy'); };
   dogEl.addEventListener('pointerup', up); dogEl.addEventListener('pointercancel', up);

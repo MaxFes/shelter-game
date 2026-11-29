@@ -95,7 +95,14 @@ export const game = {
       <button class="round-btn glass" data-act="sound" aria-label="Звук">${icon(st.sound === false ? 'sound_off' : 'sound_on')}</button>`;
   },
   quest() {
-    const q = this.state.step === 'free' ? this.chapterQuest() : QUESTS[this.state.quest], el = $('#quest');
+    const st = this.state, el = $('#quest'), b = st.dogs.bublik;
+    let q = st.step === 'free' ? this.chapterQuest() : QUESTS[st.quest];
+    if (st.step === 'trust' && b) {
+      const ok = b.trust >= 60 && b.habits.length >= 4;
+      if (ok && !st.dogs.starik) q = { text: 'Бублик вам доверяет', hint: 'Нажмите на дом и ложитесь спать. Утро принесёт новости' };
+      else if (!ok) q = { text: 'Завоюйте доверие Бублика', hint: `Доверие ${Math.min(b.trust, 60)} из 60, привычки ${Math.min(b.habits.length, 4)} из 4. Ухаживайте и пробуйте разное` };
+    }
+    if (st.step === 'letterWait') q = { text: 'Ждём вестей от Бублика', hint: 'Письмо придёт утром. Нажмите на дом, чтобы лечь спать' };
     if (!q) { el.classList.remove('show'); return; }
     el.innerHTML = `<span class="quest-dot"></span><div><b>${q.text}</b><i>${q.hint}</i></div>`;
     el.classList.add('show'); el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump');
@@ -286,7 +293,7 @@ export const game = {
     if (this.busy) return;
     const st = this.state;
     const w = e.target.closest('[data-weed]');
-    if (w && !w.closest('.tint')) { if (['weeds', 'trust', 'photo', 'family'].includes(st.step) || st.build.clean === undefined && st.step !== 'feed' && st.step !== 'bed' && st.step !== 'sleep') this.pullWeed(+w.dataset.weed, w); else this.toast({ icon: 'leaf', title: 'Бурьян подождёт', text: 'Сначала позаботьтесь о госте.', ms: 2600 }); return; }
+    if (w && !w.closest('.tint')) { if (['weeds', 'trust', 'photo', 'family'].includes(st.step) || st.build.clean === undefined && st.step !== 'feed' && st.step !== 'bed' && st.step !== 'sleep') this.pullWeed(+w.dataset.weed, w); else this.toast({ icon: 'leaf', title: 'Бурьян подождёт', text: this.earlyHint(), ms: 4200 }); return; }
     const h = e.target.closest('[data-hot]');
     dogPop(null);
     if (!h) { const p = this.housePoint(e); if (p) this.hot('house'); return; }
@@ -298,6 +305,8 @@ export const game = {
     const r = this.stage.host.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
     return x > x0 && x < x1 && y > yTop && y < y0 + 30;
   },
+  // what to do next during the first evening, when the yard is still locked
+  earlyHint() { return { feed: 'Сначала накормите Бублика. Нажмите на него и выберите «Кормить».', bed: 'Сначала устройте Бублику место для сна. Нажмите на будку.', sleep: 'Двор подождёт до утра. Нажмите на дом, чтобы лечь спать.' }[this.state.step] || 'Сначала позаботьтесь о госте.'; },
   hot(k) {
     const st = this.state; haptic.tap();
     if (k === 'house') {
@@ -380,7 +389,7 @@ export const game = {
     const st = this.state, b = st.dogs.bublik;
     if (st.step === 'free') return this.checkArcs(quiet);
     if (st.step === 'trust' && b && b.trust >= 60 && b.habits.length >= 4 && st.dogs.starik) {
-      st.step = 'photo'; this.setQuest('photo'); this.unlockPage(2);
+      st.step = 'photo'; st.chapter = 2; this.setQuest('photo'); this.unlockPage(2);
       if (!document.querySelector('#scene.show')) this.toast({ who: 'liza', title: 'У ворот кто-то с фотоаппаратом', text: 'Кажется, о Бублике узнали в городе. Нажмите на ворота.' });
       else st.seen.lizaPending = true;
     } else if (quiet && st.seen.lizaPending && st.step === 'photo') { st.seen.lizaPending = false; this.toast({ who: 'liza', title: 'У ворот кто-то с фотоаппаратом', text: 'Кажется, о Бублике узнали в городе. Нажмите на ворота.' }); }
@@ -508,6 +517,11 @@ export const game = {
   },
 };
 Object.assign(game, chapterMixin);
+// Story flows must not overlap: a second tap while one is running is ignored.
+for (const n of ['lizaPhoto', 'portrait', 'adopt', 'makeBed', 'openLetter', 'openLetterAgain', 'activity', 'approachTen', 'sleep']) {
+  const f = game[n];
+  game[n] = async function (...a) { if (this.inFlow) return undefined; this.inFlow = true; try { return await f.apply(this, a); } finally { this.inFlow = false; } };
+}
 
 // UI click delegation
 document.addEventListener('click', (e) => {

@@ -209,6 +209,9 @@ export const chapterMixin = {
       if (!left.length) { if (!st.seen.ch6end) { st.seen.ch6end = true; this.chapterDone(6, 'Город друзей'); return; } return this.startCh7(); }
     }
     if (ch >= 8) this.freePlayMorning();
+    // anti-stall: a dog that already trusts the player but still hides a habit only an event can reveal
+    const stuck = this.eventPool().find((e) => e.habit && st.dogs[e.habit[0]].trust >= 55 && !st.dogs[e.habit[0]].stage && !st.dogs[e.habit[0]].habits.includes(e.habit[1]) && st.dogs[e.habit[0]].habits.length < (DOG_INFO[e.habit[0]].need || 4));
+    if (stuck) { setTimeout(() => { if (this.busy || document.querySelector('#scene.show')) return; st.events.push(stuck.id); this.give(stuck.reward); this.toast({ who: stuck.who, icon: 'paw', title: stuck.title, text: stuck.text, reward: stuck.reward, ms: 8000 }); setTimeout(() => { this.discover(stuck.habit[0], stuck.habit[1]); this.checkArcs(true); }, 3200); }, 3000); return; }
     if (st.build.vet) this.vetHint();
   },
 
