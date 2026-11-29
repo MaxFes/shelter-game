@@ -1,0 +1,461 @@
+// Shelter: game state, story flow and the glue between all screens.
+import { Stage } from './stage.js';
+import { World, Weather, makeGrain, SPOTS } from './world.js';
+import { DOGS } from './art/dog.js';
+import { icon } from './art/icons.js';
+import { personPortrait, PEOPLE } from './art/people.js';
+import { initPlatform, loadSave, save, haptic, sound, setChrome } from './platform.js';
+import { INTRO, FIRST_MEET, QUESTS, DIALOGS, EVENTS, PHASES, PHASE_NAMES, SEASON_NAMES, DOG_INFO, trustLevel } from './data.js';
+import { openCare } from './care.js';
+import { openSheet, closeSheet, dogPop } from './ui.js';
+import { photoScene, farewellScene, letterScene } from './scenes.js';
+
+const $ = (s) => document.querySelector(s);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const debug = new URLSearchParams(location.search);
+
+const fresh = () => ({
+  v: 1, step: 'intro', day: 1, phase: 'night', weather: 'rain', season: 'autumn',
+  coins: 40, supplies: 6, rep: 0, build: {}, paint: 'terracotta', weeds: [],
+  dogs: {}, quest: null, pages: [0], events: [], album: [], families: {}, photo: null, mail: null, sound: true, seen: {}, tab: 'shelter',
+});
+const newDog = (trust = 0) => ({ trust, habits: [], patience: 5, fed: 0, used: {} });
+
+export const game = {
+  state: fresh(), stage: null, world: null, weather: null, busy: false, phaseT: 0,
+
+  async start() {
+    initPlatform();
+    const saved = debug.has('new') ? null : await loadSave();
+    if (saved && saved.v === 1) this.state = { ...fresh(), ...saved };
+    if (debug.get('step')) this.debugJump(debug.get('step'));
+    const st = this.state;
+    sound.on = st.sound !== false;
+    $('#grain').style.backgroundImage = `url(${makeGrain()})`;
+    this.stage = new Stage($('#stage'));
+    this.stage.timeName = this.timeKey();
+    this.stage.render(this.sceneState());
+    this.world = new World(this.stage, {
+      onDogTap: (a) => this.dogTap(a), isNight: () => this.state.phase === 'night', isRain: () => this.state.weather === 'rain',
+      onMeet: (a, b) => this.onMeet(a, b),
+    });
+    this.weather = new Weather($('#weather'));
+    this.weather.onThunder = () => this.thunder();
+    this.syncActors(); this.syncAtmosphere(true);
+    this.nav(); this.hud(); this.quest();
+    this.stage.svg.addEventListener('click', (e) => this.worldTap(e));
+    document.addEventListener('pointerdown', () => sound.ensure(), { once: true });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) save(this.state); });
+    setInterval(() => this.tick(), 1000);
+    await wait(900);
+    $('#splash').classList.add('gone'); setTimeout(() => $('#splash').remove(), 900);
+    if (st.step === 'intro') this.intro(); else { await wait(500); this.world.greet(); this.resume(); }
+  },
+
+  // ── helpers ──
+  save() { save(this.state); },
+  timeKey() { return this.state.weather === 'rain' ? 'rain' : this.state.phase; },
+  sceneState() { const s = this.state; return { season: s.season, paint: s.paint, build: s.build, weeds: s.weeds, dark: s.step === 'intro' || s.step === 'meet' }; },
+  rerender() { this.stage.render(this.sceneState(), true); this.world.reattach(); this.mailFlag(); },
+  syncActors() {
+    const st = this.state;
+    for (const key of Object.keys(st.dogs)) {
+      const d = st.dogs[key];
+      if (d.adopted) { this.world.remove(key); continue; }
+      if (!this.world.get(key)) { const sp = SPOTS[key] || SPOTS.bublik; this.world.add(key, sp.sit[0], sp.sit[1]); }
+    }
+  },
+  syncAtmosphere(instant) {
+    const st = this.state, key = this.timeKey();
+    this.stage.setTime(key, instant);
+    this.weather.set(st.weather === 'rain' ? 'rain' : st.season === 'winter' && st.day % 2 === 0 ? 'snow' : 'clear', st.phase, st.season);
+    sound.setMood(key);
+    this.stage.svg.classList.toggle('windy', st.weather === 'rain');
+    setChrome({ morning: '#BFD6DF', day: '#A9CBDA', sunset: '#8E86A8', night: '#232846', rain: '#4E566F' }[key]);
+    this.mailFlag();
+  },
+  mailFlag() { const m = this.stage.svg.querySelector('#mailbox'); if (m) m.classList.toggle('has-mail', !!this.state.mail); },
+
+  // ── HUD ──
+  hud() {
+    const st = this.state, key = this.timeKey();
+    const ic = { morning: 'morning', day: 'sun', sunset: 'sunset', night: 'moon', rain: 'rain' }[key];
+    $('#hud').innerHTML = `
+      <button class="pill pill-day" data-act="house">${icon(ic)}<span><b>День ${st.day}</b><i>${PHASE_NAMES[st.phase]} · ${SEASON_NAMES[st.season]}</i></span></button>
+      <div class="pill pill-res"><span title="Монеты">${icon('coin')}<b id="resCoins">${st.coins}</b></span><span title="Припасы">${icon('supplies')}<b>${st.supplies}</b></span><span title="Репутация">${icon('rep')}<b>${st.rep}</b></span></div>
+      <button class="round-btn glass" data-act="sound" aria-label="Звук">${icon(st.sound === false ? 'sound_off' : 'sound_on')}</button>`;
+  },
+  quest() {
+    const q = QUESTS[this.state.quest], el = $('#quest');
+    if (!q) { el.classList.remove('show'); return; }
+    el.innerHTML = `<span class="quest-dot"></span><div><b>${q.text}</b><i>${q.hint}</i></div>`;
+    el.classList.add('show'); el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump');
+  },
+  setQuest(q) { this.state.quest = q; this.quest(); this.save(); },
+  nav() {
+    const tabs = [['shelter', 'Приют'], ['dogs', 'Собаки'], ['families', 'Семьи'], ['stories', 'Истории'], ['develop', 'Развитие']];
+    const badge = { families: this.state.step === 'family', stories: this.state.seen.newStory, dogs: false };
+    $('#nav').innerHTML = tabs.map(([k, l]) => `<button class="nav-btn ${k === (this.tab || 'shelter') ? 'on' : ''}" data-tab="${k}">${icon(k)}<span>${l}</span>${badge[k] ? '<em></em>' : ''}</button>`).join('');
+  },
+  setTab(k) {
+    haptic.tick(); sound.ui('tap');
+    this.tab = k; this.nav(); dogPop(null); this.clearToasts();
+    if (k === 'shelter') closeSheet(); else { if (k === 'stories') this.state.seen.newStory = false; openSheet(this, k); }
+  },
+
+  toast(o) {
+    const el = document.createElement('div'); el.className = 'toast';
+    el.innerHTML = `<div class="toast-ic">${o.who ? personPortrait(o.who, { round: true }) : `<span>${icon(o.icon || 'paw')}</span>`}</div><div><b>${o.title}</b>${o.text ? `<p>${o.text}</p>` : ''}${o.reward ? `<div class="toast-rw">${this.rewardHtml(o.reward)}</div>` : ''}</div>`;
+    const box = $('#toasts'); while (box.children.length > 1) box.firstElementChild.remove();
+    box.appendChild(el); sound.ui('open'); haptic.soft();
+    const kill = () => { el.classList.add('out'); setTimeout(() => el.remove(), 400); };
+    el.onclick = kill; setTimeout(kill, o.ms || 6500);
+  },
+  clearToasts() { document.querySelectorAll('.toast').forEach((t) => { t.classList.add('out'); setTimeout(() => t.remove(), 350); }); },
+  rewardHtml(r) { return Object.entries(r).map(([k, v]) => `<span>${icon(k === 'coins' ? 'coin' : k)}+${v}</span>`).join(''); },
+  give(r) { for (const k in r) this.state[k] = (this.state[k] || 0) + r[k]; this.hud(); this.save(); },
+
+  // ── narration ──
+  narrate(lines) {
+    return new Promise((resolve) => {
+      const el = $('#story'); let i = 0; this.busy = true; document.body.classList.add('in-story'); dogPop(null);
+      const show = () => {
+        const l = lines[i];
+        if (!l) { el.classList.remove('show'); document.body.classList.remove('in-story'); this.busy = false; el.onclick = null; setTimeout(() => { el.innerHTML = ''; resolve(); }, 350); return; }
+        if (l.run) l.run();
+        const who = l.who && l.who !== 'narr' && l.who !== 'me' ? PEOPLE[l.who] : null;
+        el.innerHTML = `<div class="cap ${who ? 'cap-talk' : ''} ${l.who === 'me' ? 'cap-me' : ''} ${l.note ? 'cap-note' : ''}">
+          ${who ? `<div class="cap-port">${personPortrait(l.who, { round: true })}</div><div class="cap-name">${who.name}</div>` : ''}${l.who === 'me' ? '<div class="cap-name">Вы</div>' : ''}
+          <p>${l.text}</p><span class="cap-next">${icon('next')}</span></div>`;
+        el.classList.add('show'); sound.ui('soft');
+      };
+      el.onclick = () => { haptic.tick(); i++; show(); };
+      show();
+    });
+  },
+  choose(title, text, choices) {
+    return new Promise((resolve) => {
+      const el = $('#story'); this.busy = true; document.body.classList.add('in-story');
+      el.innerHTML = `<div class="cap cap-choice"><h3>${title}</h3><p>${text}</p><div class="choices">${choices.map((c, i) => `<button data-i="${i}"><span>${c.label}</span>${icon('next')}</button>`).join('')}</div></div>`;
+      el.classList.add('show');
+      el.onclick = (e) => { const b = e.target.closest('button'); if (!b) return; haptic.tap(); sound.ui('tap'); el.onclick = null; el.classList.remove('show'); document.body.classList.remove('in-story'); this.busy = false; resolve(choices[+b.dataset.i]); };
+    });
+  },
+
+  // ── story: chapter 1 ──
+  async intro() {
+    const st = this.state;
+    await wait(700);
+    await this.narrate(INTRO.slice(0, 4));
+    // Bublik appears at the gate
+    st.dogs.bublik = newDog(0);
+    const a = this.world.add('bublik', 11.6, 5.2, { locked: true, mood: 'scared' });
+    this.world.face(a, -1); this.world.setPose(a, 'sit');
+    await this.narrate([INTRO[4]]);
+    st.step = 'meet';
+    const c = await this.choose(FIRST_MEET.title, FIRST_MEET.text, FIRST_MEET.choices);
+    a.mood = 'calm'; this.world.goTo(a, 6.4, 6.3, (b) => { this.world.setPose(b, 'sit'); this.world.react(b, 'shake', 1100); this.world.bubble(b, 'drop'); });
+    a.locked = false; this.world.update(0); a.locked = true; // start moving
+    const walk = setInterval(() => { a.locked = false; this.world.update(0.05); a.locked = true; if (a.mode !== 'walk') clearInterval(walk); }, 50);
+    await this.narrate([{ text: c.after }, { text: FIRST_MEET.end }]);
+    clearInterval(walk); a.locked = true; a.x = 6.4; a.y = 6.3; a.walking = false; a.mode = 'idle'; this.world.setPose(a, 'sit'); this.world.place(a); this.world.setClass(a);
+    this.addTrust('bublik', c.trust, true);
+    st.step = 'feed'; this.rerender();
+    this.setQuest('feed');
+    this.toast({ icon: 'dogs', title: 'У вас первый подопечный', text: 'Бублик замёрз и голоден. Нажмите на него.' });
+  },
+
+  resume() {
+    const st = this.state;
+    if (st.step === 'meet') { st.step = 'intro'; st.dogs = {}; this.world.remove('bublik'); this.intro(); return; }
+    if (['feed', 'bed', 'sleep'].includes(st.step)) { const a = this.world.get('bublik'); if (a) a.locked = st.step === 'feed'; }
+    this.quest();
+  },
+
+  onFed(key) {
+    const st = this.state;
+    if (key === 'bublik' && st.step === 'feed') { st.step = 'bed'; this.setQuest('bed'); }
+  },
+  async afterCare(key) {
+    const st = this.state, a = this.world.get(key);
+    if (a) { a.locked = false; a.timer = 1.5; }
+    this.hud();
+    if (st.step === 'bed' && !st.seen.bedHint) { st.seen.bedHint = true; await wait(500); this.toast({ icon: 'bed', title: 'Бублик сыт', text: 'Теперь ему нужно место для сна. Нажмите на будку.' }); }
+    this.checkProgress(true);
+  },
+
+  async makeBed() {
+    const st = this.state, a = this.world.get('bublik');
+    await this.narrate([
+      { text: 'В будке нашлось старое одеяло в клетку. Вы вытряхнули его, постелили и отошли.' },
+      { run: () => { a.locked = false; this.world.goTo(a, 3.4, 6.6, (b) => { this.world.react(b, 'sniff', 1800); b.locked = true; }); }, text: 'Бублик подошёл. Вежливо заглянул внутрь. Понюхал одеяло.' },
+      { run: () => { a.locked = false; this.world.goTo(a, 3.75, 5.15, (b) => { this.world.face(b, 1); this.world.setPose(b, 'sleep'); b.locked = true; }); }, text: 'Потом посмотрел на будку, на вас, на дверь. И лёг на коврик у порога.' },
+      { text: 'Ладно. Одеяло переезжает к двери.' },
+    ]);
+    this.discover('bublik', 'near'); this.addTrust('bublik', 5);
+    st.step = 'sleep'; this.setQuest('sleep');
+  },
+
+  async sleep() {
+    const st = this.state;
+    closeSheet(); dogPop(null);
+    const veil = document.createElement('div'); veil.className = 'veil'; veil.innerHTML = `<div><i>${icon('moon')}</i><h2>Ночь проходит</h2><p>${st.day === 1 ? 'Дождь стучит по крыше. У порога кто-то вздыхает во сне.' : 'В приюте тихо. Горит одно окно.'}</p></div>`;
+    $('#app').appendChild(veil); await wait(50); veil.classList.add('show');
+    await wait(2400);
+    this.newDay();
+    await wait(600); veil.classList.remove('show'); setTimeout(() => veil.remove(), 900);
+    await wait(900);
+    this.morning();
+  },
+
+  newDay() {
+    const st = this.state;
+    st.day++; st.phase = 'morning'; st.weather = 'clear'; this.phaseT = 0;
+    for (const k in st.dogs) { st.dogs[k].patience = 5; st.dogs[k].fed = 0; st.dogs[k].used = {}; }
+    this.world.actors.forEach((a) => { a.locked = false; a.timer = Math.random() * 2; });
+    this.syncAtmosphere(true); this.hud(); this.save();
+  },
+
+  async morning() {
+    const st = this.state;
+    const gift = { coins: 10 + Math.min(20, st.rep), supplies: 3 };
+    if (st.step === 'sleep') {
+      st.step = 'weeds'; this.rerender();
+      await this.narrate([{ text: 'Утро. Дождь кончился. Бублик сидит у двери с видом существа, которое тут жило всегда.' }, ...DIALOGS.mikhalych1]);
+      this.setQuest('weeds'); this.unlockPage(1);
+      return;
+    }
+    this.give(gift);
+    this.toast({ icon: 'gift', title: 'Утренние пожертвования', text: 'На калитке висел пакет. Городок маленький, но внимательный.', reward: gift });
+    if (st.step === 'trust' && st.day >= 3 && !st.dogs.starik) { await wait(1200); await this.starikArrives(); return; }
+    if (st.step === 'letterWait') { st.mail = 'bublik'; st.step = 'letter'; this.mailFlag(); this.setQuest('letter'); return; }
+    this.checkProgress(true);
+  },
+
+  async starikArrives() {
+    const st = this.state;
+    st.dogs.starik = newDog(30);
+    const a = this.world.add('starik', 10.6, 5.2, { locked: true });
+    this.world.face(a, -1);
+    const lines = DIALOGS.starikArrives.map((l, i) => (i === 4 ? { ...l, run: () => { a.locked = false; this.world.goTo(a, 7.7, 4.75, (b) => { this.world.face(b, -1); this.world.setPose(b, 'sleep'); b.timer = 14; }); const bub = this.world.get('bublik'); if (bub) this.world.goTo(bub, 6.9, 5.4, (b) => { this.world.setPose(b, 'sleep'); b.timer = 12; }); } } : l));
+    await this.narrate(lines);
+    this.discover('starik', 'bench'); this.unlockPage(3);
+    this.toast({ icon: 'dogs', title: 'Старик вернулся домой', text: 'Его история впереди. А пока ему нужны покой и мягкая косточка.' });
+    this.save();
+  },
+
+  // ── yard ──
+  async pullWeed(i, el) {
+    const st = this.state;
+    if (st.weeds.includes(i)) return;
+    st.weeds.push(i); haptic.tap(); sound.swish();
+    el.classList.add('weed-out'); setTimeout(() => el.remove(), 380);
+    const twin = this.stage.svg.querySelectorAll(`[data-weed="${i}"]`); twin.forEach((t) => t !== el && t.remove());
+    if (st.step !== 'weeds') { this.save(); return; }
+    const left = 12 - st.weeds.length;
+    if (left > 0) { $('#quest i').textContent = `Осталось: ${left}`; this.save(); return; }
+    st.build.clean = true; st.step = 'trust'; this.give({ rep: 3 });
+    await wait(450); this.rerender();
+    const a = this.world.get('bublik');
+    await this.narrate([{ text: 'Под бурьяном обнаружились дорожка, клумба и вполне приличный двор. Он просто ждал.' }, ...DIALOGS.sockFound.map((l, k) => (k === 1 ? { ...l, run: () => a && this.world.goTo(a, 8.2, 8.4, (b) => { this.world.face(b, -1); this.world.setPose(b, 'sit'); this.world.react(b, 'tilt', 4000); }) } : l))]);
+    this.discover('bublik', 'socks'); this.addTrust('bublik', 4);
+    this.setQuest('trust');
+    this.toast({ icon: 'develop', title: 'Двор расчищен', text: 'Во вкладке «Развитие» теперь можно обустраивать приют.', reward: { rep: 3 } });
+  },
+
+  worldTap(e) {
+    if (this.busy) return;
+    const st = this.state;
+    const w = e.target.closest('[data-weed]');
+    if (w && !w.closest('.tint')) { if (['weeds', 'trust', 'photo', 'family'].includes(st.step) || st.build.clean === undefined && st.step !== 'feed' && st.step !== 'bed' && st.step !== 'sleep') this.pullWeed(+w.dataset.weed, w); else this.toast({ icon: 'leaf', title: 'Бурьян подождёт', text: 'Сначала позаботьтесь о госте.', ms: 2600 }); return; }
+    const h = e.target.closest('[data-hot]');
+    dogPop(null);
+    if (!h) { const p = this.housePoint(e); if (p) this.hot('house'); return; }
+    this.hot(h.dataset.hot);
+  },
+  housePoint(e) {
+    // tap inside the house area
+    const [x0, y0] = this.stage.toScreen(1.2, 4.2, 0), [x1] = this.stage.toScreen(6.2, 0.8, 0), [, yTop] = this.stage.toScreen(3.7, 2.5, 5.2);
+    const r = this.stage.host.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    return x > x0 && x < x1 && y > yTop && y < y0 + 30;
+  },
+  hot(k) {
+    const st = this.state; haptic.tap();
+    if (k === 'house') {
+      this.clearToasts();
+      if (st.step === 'feed' || st.step === 'bed') return this.toast({ icon: 'bed', title: 'Спать пока рано', text: 'Гость ещё не устроен.', ms: 2600 });
+      return openSheet(this, 'house');
+    }
+    if (k === 'kennel1' || k === 'kennel2') {
+      if (st.step === 'bed') return this.makeBed();
+      if (k === 'kennel2' && !st.build.kennel2) return this.toast({ icon: 'hammer', title: 'Вторая будка', text: 'Крыша прохудилась. Её можно восстановить во вкладке «Развитие».', ms: 3800 });
+      return this.toast({ icon: 'shelter', title: 'Будка', text: st.dogs.bublik && !st.dogs.bublik.adopted ? 'Чисто, сухо и пусто. Бублик предпочитает коврик.' : 'Чисто и сухо. Ждёт следующего гостя.', ms: 3200 });
+    }
+    if (k === 'mailbox') {
+      if (st.mail) return this.openLetter();
+      return this.toast({ icon: 'mail', title: 'Почтовый ящик', text: 'Пусто. Но флажок смазан, а это уже заявка на переписку.', ms: 3200 });
+    }
+    if (k === 'gate') {
+      if (st.step === 'photo') return this.lizaPhoto();
+      return this.toast({ icon: 'shelter', title: 'Ворота', text: st.build.fence ? 'Калитка закрывается. Нина Сергеевна была бы довольна.' : 'Калитка висит на одной петле. «Начни с неё».', ms: 3200 });
+    }
+    if (k === 'bowl') return this.toast({ icon: 'bowl', title: 'Миски', text: `Вода свежая. Припасов: ${st.supplies}.`, ms: 2600 });
+    if (k === 'bench') return this.toast({ icon: 'leaf', title: 'Скамейка', text: 'Отсюда хорошо видно двор. Самое полезное занятие в приюте — смотреть.', ms: 3200 });
+    if (k === 'garden') return this.toast({ icon: 'develop', title: 'Клумба', text: 'Бабочки оценили. Бублик тоже, но по-своему.', ms: 3000 });
+  },
+
+  dogTap(a) {
+    if (this.busy) return;
+    const st = this.state;
+    haptic.tap(); sound.woof(true);
+    if (a.pose !== 'sleep') { this.world.react(a, 'hop', 650); }
+    this.world.bubble(a, a.pose === 'sleep' ? 'moon' : st.dogs[a.key].trust >= 50 ? 'heart' : 'note');
+    if (st.step === 'feed' && a.key === 'bublik') { this.clearToasts(); return openCare(this, 'bublik'); }
+    dogPop(this, a);
+  },
+  openCare(key) { dogPop(null); this.clearToasts(); closeSheet(); this.tab = 'shelter'; this.nav(); const a = this.world.get(key); if (a) a.locked = true; openCare(this, key); },
+  onMeet(a, b) {
+    const st = this.state;
+    if (st.dogs.starik && !st.seen.friends && Math.random() < 0.5 && (a.key === 'bublik' || b.key === 'bublik') && !st.dogs.bublik.adopted) {
+      st.seen.friends = true; const ev = EVENTS.find((e) => e.id === 'friends'); this.world.bubble(a, 'heart'); this.world.bubble(b, 'heart');
+      this.toast({ icon: 'heart', title: ev.title, text: ev.text, reward: ev.reward }); this.give(ev.reward); st.events.push('friends');
+    }
+  },
+  thunder() {
+    const st = this.state, a = this.world.get('bublik');
+    if (!a || a.locked || !['trust', 'photo', 'family'].includes(st.step)) return;
+    this.world.react(a, 'scared', 2500); this.world.bubble(a, 'bang');
+    if (!st.dogs.bublik.habits.includes('loud')) { st.dogs.bublik.habits.push('loud'); this.discover('bublik', 'loud'); }
+  },
+
+  // ── trust and habits ──
+  addTrust(key, n, silent) {
+    const d = this.state.dogs[key]; if (!d || !n) return;
+    const before = trustLevel(d.trust);
+    d.trust = Math.max(0, Math.min(100, d.trust + n));
+    const after = trustLevel(d.trust);
+    if (after.at > before.at && !silent) setTimeout(() => this.toast({ icon: 'heart', title: `${DOGS[key].name}: «${after.name}»`, text: { 25: 'Он перестал следить за вашими руками.', 50: 'Он встречает вас у двери. Каждый раз, как в первый.', 75: 'Он спит на спине, лапами вверх. Так спят только дома.' }[after.at] }), 1600);
+    this.save();
+  },
+  discover(key, habit) {
+    const d = this.state.dogs[key]; if (!d) return;
+    if (!d.habits.includes(habit)) d.habits.push(habit);
+    const h = DOG_INFO[key].habits[habit]; if (!h) return;
+    this.toast({ icon: h.icon, title: `Привычка: ${h.title}`, text: h.text });
+    this.save();
+  },
+  unlockPage(i) { const st = this.state; if (!st.pages.includes(i)) { st.pages.push(i); st.seen.newStory = true; this.nav(); this.save(); } },
+
+  checkProgress(quiet) {
+    const st = this.state, b = st.dogs.bublik;
+    if (st.step === 'trust' && b && b.trust >= 60 && b.habits.length >= 4 && st.dogs.starik) {
+      st.step = 'photo'; this.setQuest('photo'); this.unlockPage(2);
+      if (!document.querySelector('#scene.show')) this.toast({ who: 'liza', title: 'У ворот кто-то с фотоаппаратом', text: 'Кажется, о Бублике узнали в городе. Нажмите на ворота.' });
+      else st.seen.lizaPending = true;
+    } else if (quiet && st.seen.lizaPending && st.step === 'photo') { st.seen.lizaPending = false; this.toast({ who: 'liza', title: 'У ворот кто-то с фотоаппаратом', text: 'Кажется, о Бублике узнали в городе. Нажмите на ворота.' }); }
+  },
+
+  // ── chapter 2 ──
+  async lizaPhoto() {
+    const st = this.state;
+    await this.narrate(DIALOGS.lizaPhoto);
+    const q = await photoScene(this);
+    st.photo = q; this.give({ rep: 2 + q });
+    await this.narrate(DIALOGS.lizaAfterPhoto);
+    st.step = 'family'; st.families = { marina: { asked: [], flags: {} }, oleg: { asked: [], flags: {} }, vera: { asked: [], flags: {} } };
+    this.setQuest('family'); this.nav();
+    this.toast({ icon: 'families', title: 'Три семьи откликнулись', text: 'Откройте вкладку «Семьи». Расспросите каждого: вы знаете Бублика лучше всех.' });
+  },
+  async adopt(famKey) {
+    const st = this.state;
+    closeSheet(); this.tab = 'shelter'; this.nav();
+    await farewellScene(this, famKey);
+    st.dogs.bublik.adopted = true; st.dogs.bublik.family = famKey; st.dogs.bublik.adoptDay = st.day;
+    this.world.remove('bublik');
+    st.album.push({ dog: 'bublik', family: famKey, day: st.day, photo: st.photo, habits: [...st.dogs.bublik.habits], trust: st.dogs.bublik.trust, letter: false });
+    st.step = 'letterWait'; st.phase = 'sunset'; this.syncAtmosphere(true);
+    this.give({ rep: 10, coins: 30 }); st.seen.newStory = true; this.nav();
+    this.setQuest('sleep'); this.hud();
+    await wait(600);
+    this.toast({ icon: 'stories', title: 'Глава 2 пройдена: «Первое прощание»', text: 'У Бублика появилась страница в альбоме. Коврик у двери пуст. Старик лежит рядом с ним.', reward: { rep: 10, coins: 30 }, ms: 9000 });
+    const s = this.world.get('starik'); if (s) this.world.goTo(s, 4.6, 5.3, (b) => { this.world.face(b, -1); this.world.setPose(b, 'sleep'); b.timer = 30; });
+  },
+  async openLetter() {
+    const st = this.state;
+    const entry = st.album.find((a) => a.dog === 'bublik');
+    await letterScene(this, entry);
+    entry.letter = true; st.mail = null; this.mailFlag(); st.seen.newStory = true; this.nav();
+    this.give({ rep: 5, coins: 20 });
+    if (st.step === 'letter') {
+      st.step = 'free'; this.setQuest('free');
+      await wait(800);
+      st.dogs.raketa = newDog(20);
+      const a = this.world.add('raketa', 10.8, 5.2, { locked: true }); this.world.face(a, -1);
+      await this.narrate([
+        { text: 'Вы перечитываете письмо во второй раз, когда у ворот раздаётся звонкое «гав».' },
+        { run: () => { a.locked = false; this.world.goTo(a, 6.5, 7.2, (b) => { this.world.react(b, 'hop', 700); }, true); }, text: 'Маленькая белая собака с рыжим ухом влетает во двор. В зубах у неё чужая тапочка. Старик открывает один глаз и закрывает обратно.' },
+        { text: 'Похоже, вторая будка пустовать не будет.' },
+      ]);
+      this.toast({ icon: 'dogs', title: 'Ракета ворвалась в приют', text: 'Её история начнётся в главе 3. А пока приют живёт: ухаживайте, обустраивайте двор, ждите писем.', ms: 9000 });
+    }
+    this.save();
+  },
+
+  async openLetterAgain() { const e = this.state.album.find((a) => a.dog === 'bublik'); if (e) await letterScene(this, e); },
+
+  // ── time ──
+  tick() {
+    const st = this.state;
+    if (this.busy || document.hidden || document.querySelector('#scene.show') || ['intro', 'meet', 'feed', 'bed', 'sleep'].includes(st.step)) return;
+    this.phaseT++;
+    if (this.phaseT >= (debug.has('fast') ? 8 : 85) && st.phase !== 'night') this.nextPhase();
+    if (this.phaseT % 40 === 20 && Math.random() < 0.55) this.randomEvent();
+  },
+  nextPhase(to) {
+    const st = this.state; const i = PHASES.indexOf(st.phase);
+    st.phase = to || PHASES[Math.min(3, i + 1)]; this.phaseT = 0;
+    for (const k in st.dogs) { st.dogs[k].patience = Math.min(5, st.dogs[k].patience + 3); st.dogs[k].used = {}; }
+    this.syncAtmosphere(); this.hud(); this.save();
+    if (st.phase === 'night') this.toast({ icon: 'moon', title: 'Наступила ночь', text: 'В окнах зажёгся свет. Собаки укладываются. Нажмите на дом, чтобы лечь спать.', ms: 5000 });
+  },
+  randomEvent() {
+    const st = this.state;
+    const pool = EVENTS.filter((e) => !st.events.includes(e.id) && e.id !== 'friends' && (!e.need || st.dogs[e.need]) && (!e.night || st.phase === 'night' || st.phase === 'sunset') && !(e.id === 'butterfly' && st.dogs.bublik && st.dogs.bublik.adopted) && !(e.id === 'sofi' && st.dogs.bublik && st.dogs.bublik.adopted));
+    if (!pool.length || st.step === 'weeds') return;
+    const ev = pool[(Math.random() * pool.length) | 0];
+    st.events.push(ev.id); this.give(ev.reward);
+    if (ev.page !== undefined) this.unlockPage(ev.page);
+    this.toast({ who: ev.who, icon: 'paw', title: ev.title, text: ev.text, reward: ev.reward, ms: 8000 });
+  },
+
+  buy(up) {
+    const st = this.state;
+    if (st.coins < up.cost || st.build[up.key]) return false;
+    st.coins -= up.cost; st.build[up.key] = true; st.rep += up.rep;
+    haptic.good(); sound.ui('good'); this.rerender(); this.hud(); this.save();
+    return true;
+  },
+  paint(p) { this.state.paint = p; haptic.tap(); sound.ui('tap'); this.rerender(); this.save(); },
+
+  debugJump(step) {
+    const st = this.state = fresh();
+    st.step = step; st.weather = 'clear'; st.phase = debug.get('phase') || 'day'; st.day = 3; st.build = { clean: true }; st.weeds = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+    st.dogs.bublik = { ...newDog(62), habits: ['near', 'socks', 'ear', 'loud'] }; st.dogs.starik = newDog(30); st.pages = [0, 1, 2, 3];
+    if (step === 'trust') { st.dogs.bublik.trust = 40; st.dogs.bublik.habits = ['near', 'socks']; st.quest = 'trust'; }
+    if (step === 'full') { st.step = 'trust'; st.build = { clean: 1, fence: 1, lantern: 1, bench: 1, garden: 1, kennel2: 1 }; st.quest = 'trust'; st.coins = 120; }
+    if (step === 'photo') st.quest = 'photo';
+    if (step === 'family') { st.quest = 'family'; st.photo = 3; st.families = { marina: { asked: [], flags: {} }, oleg: { asked: [], flags: {} }, vera: { asked: [], flags: {} } }; }
+    if (step === 'letter') { st.dogs.bublik.adopted = true; st.dogs.bublik.family = debug.get('fam') || 'vera'; st.album = [{ dog: 'bublik', family: st.dogs.bublik.family, day: 4, photo: 3, habits: ['near', 'socks', 'ear', 'loud'], trust: 70, letter: false }]; st.mail = 'bublik'; st.quest = 'letter'; st.day = 5; st.phase = 'morning'; }
+    if (step === 'weeds') { st.build = {}; st.weeds = []; st.day = 2; delete st.dogs.starik; st.dogs.bublik = { ...newDog(20), habits: ['near'] }; st.quest = 'weeds'; st.phase = 'morning'; }
+  },
+};
+
+// UI click delegation
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-tab]'); if (t) return game.setTab(t.dataset.tab);
+  const a = e.target.closest('[data-act]'); if (!a) return;
+  if (a.dataset.act === 'house') game.hot('house');
+  if (a.dataset.act === 'sound') { game.state.sound = game.state.sound === false; sound.toggle(game.state.sound); game.hud(); game.save(); }
+});
+window.game = game;
+game.start();
