@@ -14,7 +14,23 @@ export const PEOPLE = {
   viktor: { name: 'Виктор', role: 'владелец зоомагазина', skin: '#E6BC9A', hair: 'short', hairColor: '#8A6A4A', cloth: '#D8C3A6', cloth2: '#B9A27F', bg: ['#F4EBDD', '#D8C3A6'], glasses: true, apron: '#727E65' },
   nikolai: { name: 'Николай', role: 'бывший кинолог', skin: '#D6A482', hair: 'short', hairColor: '#8E8A84', cloth: '#5F6B7A', cloth2: '#4A5562', bg: ['#DDE3E0', '#9DBBC9'], beard: '#A8A49C', brows: 'stern' },
   stranger: { name: 'Незнакомец', role: 'анонимный благотворитель', skin: '#B9B0A4', hair: 'hat', hairColor: '#4A4238', cloth: '#4A4238', cloth2: '#38322B', bg: ['#CFC6B8', '#8E8779'], faceless: true },
+  kira: { name: 'Кира и папа', role: 'мечтает об аджилити', skin: '#EDC4A2', hair: 'bob', hairColor: '#2F2A28', cloth: '#A3B29A', cloth2: '#7F9477', bg: ['#E3EDE0', '#E7BB7E'], freckles: true, kid: true },
+  zoya: { name: 'Зоя Аркадьевна', role: 'бывший корректор', skin: '#EBCBB0', hair: 'greybun', hairColor: '#E4DED4', cloth: '#CDA5AC', cloth2: '#B0868E', bg: ['#F4EBDD', '#D8C3A6'], glasses: true, earrings: true },
+  ilya: { name: 'Илья', role: 'настройщик роялей', skin: '#E6C2A4', hair: 'short', hairColor: '#4A3D33', cloth: '#5F6B7A', cloth2: '#4A5562', bg: ['#DCE3EA', '#8E86A8'], glasses: true },
+  gordeev: { name: 'Гордеевы', role: 'большая шумная семья', skin: '#F0C9A8', hair: 'long', hairColor: '#C98B4B', cloth: '#E7BB7E', cloth2: '#D19F5C', bg: ['#F8E6C8', '#C9826B'], earrings: true, freckles: true },
+  oksana: { name: 'Оксана и Дима', role: 'мама и сын', skin: '#EBC3A2', hair: 'bun', hairColor: '#7A5236', cloth: '#9DBBC9', cloth2: '#7B9DAE', bg: ['#E8EEF0', '#A3B29A'] },
+  lebedev: { name: 'Лебедевы', role: 'заботливые супруги', skin: '#E6BC9A', hair: 'short', hairColor: '#B9B4AA', cloth: '#D8C3A6', cloth2: '#B9A27F', bg: ['#F1E4E6', '#D8C3A6'], moustache: '#C9C4BA', glasses: true },
+  stepan: { name: 'Степан', role: 'лодочник', skin: '#D2A07C', hair: 'cap', hairColor: '#8E8A84', cloth: '#727E65', cloth2: '#5C674F', bg: ['#CFE0E6', '#7FA0B1'], beard: '#A8A49C', capColor: '#4E6B7A', brows: 'stern' },
+  mironov: { name: 'Мироновы', role: 'дед Паша и баба Люба', skin: '#E9C6AA', hair: 'greybun', hairColor: '#DAD5CC', cloth: '#C9826B', cloth2: '#A9654F', bg: ['#F4EBDD', '#A3B29A'], shawl: '#E7BB7E' },
+  alina: { name: 'Алина', role: 'студентка', skin: '#F3D2B5', hair: 'long', hairColor: '#E0B062', cloth: '#CDA5AC', cloth2: '#B88A93', bg: ['#F4EBDD', '#9DBBC9'] },
+  twins: { name: 'Тим, Тоха и папа', role: 'близнецы', skin: '#F0C9A8', hair: 'short', hairColor: '#B5573F', cloth: '#9DBBC9', cloth2: '#7B9DAE', bg: ['#E3EDE0', '#E7BB7E'], freckles: true, kid: true },
+  grigory: { name: 'Григорий Палыч', role: 'хранитель музея', skin: '#E6C2A4', hair: 'short', hairColor: '#D6D1C7', cloth: '#8A6A52', cloth2: '#6F5442', bg: ['#EFE3D0', '#B9A27F'], beard: '#E4DED4', glasses: true },
+  andrey: { name: 'Андрей', role: 'сын Нины Сергеевны', skin: '#DDB494', hair: 'short', hairColor: '#5E574F', cloth: '#4A4238', cloth2: '#38322B', bg: ['#CFC6B8', '#8E8779'], beard: '#6F685E', brows: 'stern' },
+  gazon: { name: 'Эдуард и Инга', role: 'дизайнеры', skin: '#EDC8AA', hair: 'bob', hairColor: '#E9E2D4', cloth: '#F4EBDD', cloth2: '#DDD0BC', bg: ['#F4EFE6', '#D8C3A6'], earrings: true },
+  bloggers: { name: 'Стас и Ника', role: 'ведут блог', skin: '#F0C9A8', hair: 'bob', hairColor: '#C98A9A', cloth: '#E7BB7E', cloth2: '#D19F5C', bg: ['#F1E4E6', '#9DBBC9'], camera: true },
+  nina: { name: 'Нина Сергеевна', role: 'прежняя хозяйка приюта', skin: '#EBCBB0', hair: 'greybun', hairColor: '#E9E4DC', cloth: '#C9826B', cloth2: '#A9654F', bg: ['#F4EBDD', '#A3B29A'], shawl: '#A3B29A', earrings: true },
 };
+PEOPLE.oleg2 = PEOPLE.oleg; PEOPLE.anna2 = PEOPLE.anna; PEOPLE.sofi2 = { ...PEOPLE.sofi, name: 'Софи, мама и папа' }; PEOPLE.nikolai2 = PEOPLE.nikolai;
 
 let uid = 0;
 

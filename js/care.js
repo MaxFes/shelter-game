@@ -3,6 +3,7 @@ import { dogSVG, DOGS } from './art/dog.js';
 import { icon } from './art/icons.js';
 import { DOG_INFO, trustLevel } from './data.js';
 import { haptic, sound } from './platform.js';
+import { CARE_LINES, byG } from './story.js';
 
 const TOOLS = [
   { key: 'hand', label: 'Гладить' }, { key: 'bowl', label: 'Кормить' }, { key: 'brush', label: 'Чесать' }, { key: 'play', label: 'Играть' }, { key: 'bath', label: 'Купать' },
@@ -48,11 +49,7 @@ const LINES = {
     nosupplies: 'Припасы закончились. Старик понимает. Он видел времена и похуже.',
   },
 };
-LINES.raketa = {
-  intro: ['Ракета не сидит. Ракета вибрирует.'], head_ok: 'Ракета лижет вам руку, нос и воздух рядом.', back_ok: 'Гладить Ракету — как гладить пружину.', chest_love: 'Ракета падает на спину. Живот — её слабость.', paws_ok: 'Ракета даёт все четыре лапы по очереди.',
-  food_dry: 'Съедено.', food_pumpkin: 'Съедено.', food_bone: 'Косточку Ракета закопала в ваш тапок.', ball: 'Мяч! МЯЧ! Ракета приносит его девять раз подряд.', squeak: 'Пищалка визжит. Ракета счастлива. Соседи нет.', sock: 'Носок изучен и брошен. Не мяч.',
-  brush: 'Расчесать удалось примерно треть Ракеты.', bath: 'Теперь мокрые все.', tired: 'Ракета устала. Это продлится минуты четыре.', nosupplies: 'Припасы закончились.',
-};
+Object.assign(LINES, CARE_LINES);
 
 function roomSVG(time) {
   const sky = { morning: ['#BFD6DF', '#F8E7CF'], day: ['#A9CBDA', '#F2EBD7'], sunset: ['#8E86A8', '#F3C58D'], night: ['#232846', '#5B5F86'], rain: ['#4E566F', '#9A9A9C'] }[time] || ['#A9CBDA', '#F2EBD7'];
@@ -106,7 +103,7 @@ export function openCare(game, key) {
       <div class="trust-ring" id="careRing"></div>
     </div>
     <div class="care-patience" id="carePat"></div>
-    <div class="care-dog" id="careDog"><svg viewBox="-20 -10 170 115" id="careSvg"><g id="careRig" class="calm"></g><g id="careFx"></g></svg><div class="care-bowl" id="careBowl"></div></div>
+    <div class="care-dog" id="careDog"><svg viewBox="-20 -10 170 115" id="careSvg">${key === 'chip' ? `<g transform="translate(-30 -9)" class="calm" opacity=".96">${dogSVG('dale', 'sit')}</g>` : ''}<g id="careScale" transform="translate(56 92) scale(${Math.max(0.72, Math.min(1.12, DOGS[key].size))}) translate(-56 -92)"><g id="careRig" class="calm"></g></g><g id="careFx"></g></svg><div class="care-bowl" id="careBowl"></div></div>
     <div class="care-line" id="careLine"></div>
     <div class="care-sub" id="careSub"></div>
     <div class="care-tray">${TOOLS.map((t) => `<button class="tool ${t.key === 'hand' ? 'on' : ''}" data-tool="${t.key}"><span class="tool-ic">${icon(t.key === 'play' ? 'ball' : t.key)}</span><span>${t.label}</span></button>`).join('')}</div>
@@ -129,6 +126,8 @@ export function openCare(game, key) {
   };
   hud();
   say(ds.patience > 0 ? L.intro[(Math.random() * L.intro.length) | 0] : L.tired);
+  const hmap = info.hmap || {};
+  if (hmap.dusk && (time === 'sunset' || time === 'night') && !ds.habits.includes(hmap.dusk)) { ds.habits.push(hmap.dusk); game.addTrust(key, 4); setTimeout(() => game.discover(key, hmap.dusk), 1200); }
   if (ds.patience <= 0) { drawRig('sleep'); }
 
   const particle = (x, y, kind) => {
@@ -164,21 +163,21 @@ export function openCare(game, key) {
   const pet = (zone) => {
     const pref = info.zones[zone];
     if (zone === 'paws' && pref === 'no') {
-      if (ds.trust >= 70 && !ds.pawGiven) { ds.pawGiven = true; say(L.paws_yes); setMood('bliss', 3000); result('paws_yes', 'love', { bonus: 6 }); game.toast({ icon: 'paw', title: 'Впервые дал лапу', text: `${DOGS[key].name} доверил вам самое личное.` }); return; }
+      if (ds.trust >= 70 && !ds.pawGiven) { ds.pawGiven = true; say(L.paws_yes); setMood('bliss', 3000); result('paws_yes', 'love', { bonus: 6 }); game.toast({ icon: 'paw', title: `Впервые ${byG(key, 'дал', 'дала', 'дали')} лапу`, text: 'Самое личное теперь доверено вам.' }); return; }
       if (ds.pawGiven) { say('Лапа ложится в ладонь уже привычно. Тёплая.'); setMood('happy', 2200); result('paws', 'ok'); return; }
-      say(L.paws_no); setMood('tilt', 1800); result('paws', 'no', { habit: 'paws' }); return;
+      say(L.paws_no); setMood('tilt', 1800); result('paws', 'no', { habit: hmap.pet_paws }); return;
     }
+    if (pref === 'no') { say(L[`${zone}_no`] || 'Кажется, так не надо.'); setMood('scared', 2200); result('pet_' + zone, 'no', { habit: hmap['pet_' + zone] }); return; }
     if (zone === 'chest' && ds.trust < 20 && key === 'bublik') { say(L.chest_early); setMood('scared', 1800); result('chest_early', 'no'); return; }
-    say(L[`${zone}_${pref}`] || L[`${zone}_ok`] || 'Кажется, ему приятно.');
+    say(L[`${zone}_${pref}`] || L[`${zone}_ok`] || 'Кажется, это приятно.');
     setMood(pref === 'love' ? 'bliss' : 'happy', 2600);
-    const habit = pref === 'love' ? (key === 'bublik' && zone === 'head' ? 'ear' : key === 'starik' && zone === 'back' ? 'back' : null) : null;
-    result('pet_' + zone, pref, { habit });
+    result('pet_' + zone, pref, { habit: pref === 'love' ? hmap['pet_' + zone] : null });
   };
 
   const feed = (food) => {
     if (!canAct()) return;
     if (st.supplies <= 0) { say(L.nosupplies); return; }
-    if (ds.fed >= 2) { say(`${DOGS[key].name} сыт и смотрит на миску только из вежливости.`); return; }
+    if (ds.fed >= 2) { say('Миска ещё полная. Аппетит на сегодня закончился.'); return; }
     busy = true; st.supplies--; ds.fed = (ds.fed || 0) + 1; game.hud();
     const pref = info.food[food];
     $('#careBowl').innerHTML = `<div class="bowl-art">${icon(food)}</div>`; $('#careBowl').classList.add('show');
@@ -186,8 +185,7 @@ export function openCare(game, key) {
     setTimeout(() => {
       $('#careBowl').classList.remove('show'); drawRig('sit');
       say(L[food]); setMood(pref === 'love' ? 'bliss' : 'happy', 2600);
-      const habit = pref === 'love' ? (key === 'bublik' ? 'pumpkin' : key === 'starik' ? 'bone' : null) : null;
-      busy = false; result('food_' + food, pref === 'love' ? 'love' : 'like', { habit });
+      busy = false; result('food_' + food, pref === 'love' ? 'love' : 'like', { habit: pref === 'love' ? hmap['food_' + food] : null });
       game.onFed(key);
     }, 2400);
   };
@@ -196,8 +194,8 @@ export function openCare(game, key) {
     if (!canAct()) return;
     const pref = info.toys[toy];
     say(L[toy]);
-    if (pref === 'fear') { sound.bell && sound.bell(1800, 0.06); setMood('scared', 3200); drawRig('stand'); setTimeout(() => drawRig('sit'), 3200); result('toy_' + toy, 'fear', { habit: 'loud' }); return; }
-    if (pref === 'love') { setMood('bliss hop', 3000); result('toy_' + toy, 'love', { habit: key === 'bublik' && toy === 'sock' ? 'socks' : null }); return; }
+    if (pref === 'fear') { sound.bell && sound.bell(1800, 0.06); setMood('scared', 3200); drawRig('stand'); setTimeout(() => drawRig('sit'), 3200); result('toy_' + toy, 'fear', { habit: hmap['toy_' + toy] }); return; }
+    if (pref === 'love') { setMood('bliss hop', 3000); result('toy_' + toy, 'love', { habit: hmap['toy_' + toy] }); return; }
     if (pref === 'meh') { setMood('tilt', 2000); result('toy_' + toy, 'meh'); return; }
     drawRig('stand'); setMood('happy hop', 2400); setTimeout(() => drawRig('sit'), 2400); result('toy_' + toy, 'ok');
   };
@@ -233,7 +231,7 @@ export function openCare(game, key) {
       if (ds.patience <= 0 || zone === 'paws') return;
       brushAcc += d; meter(brushAcc / 900);
       if (now - lastFx > 90) { lastFx = now; particle(x, y, 'fur'); sound.swish(); haptic.tick(); }
-      if (brushAcc > 900) { brushAcc = 0; down = false; meter(1); const pref = info.brush; say(L.brush); setMood(pref === 'love' ? 'bliss' : 'happy', 3000); if (pref === 'love') { drawRig('sleep'); setTimeout(() => ds.patience > 0 && drawRig('sit'), 3000); } result('brush', pref, { habit: key === 'starik' && pref === 'love' ? 'brush' : null }); setTimeout(() => meter(0), 1200); }
+      if (brushAcc > 900) { brushAcc = 0; down = false; meter(1); const pref = info.brush; say(L.brush); setMood(pref === 'love' ? 'bliss' : 'happy', 3000); if (pref === 'love') { drawRig('sleep'); setTimeout(() => ds.patience > 0 && drawRig('sit'), 3000); } result('brush', pref, { habit: pref === 'love' ? hmap.brush : null }); setTimeout(() => meter(0), 1200); }
     } else if (tool === 'bath') {
       if (ds.patience <= 0) return;
       if (info.bath === 'no') { down = false; say(L.bath); setMood('tilt', 2000); result('bath', 'no'); return; }
@@ -248,7 +246,7 @@ export function openCare(game, key) {
         bubbles = bubbles.filter((b) => { if (Math.hypot(b.x - x, b.y - y) < 14) { b.el.classList.add('gone'); setTimeout(() => b.el.remove(), 300); particle(b.x, b.y, 'drop'); return false; } return true; });
         meter(bubbles.length / 34);
         if (now - lastFx > 100) { lastFx = now; sound.swish(); }
-        if (!bubbles.length) { bathPhase = null; down = false; say(L.bath); drawRig('stand'); setMood('shake', 1400); for (let i = 0; i < 14; i++) setTimeout(() => particle(30 + Math.random() * 70, 30 + Math.random() * 40, 'drop'), i * 60); setTimeout(() => drawRig('sit'), 1500); result('bath', info.bath); ds.clean = true; setTimeout(() => setTool('hand'), 2600); }
+        if (!bubbles.length) { bathPhase = null; down = false; say(L.bath); drawRig('stand'); setMood('shake', 1400); for (let i = 0; i < 14; i++) setTimeout(() => particle(30 + Math.random() * 70, 30 + Math.random() * 40, 'drop'), i * 60); setTimeout(() => drawRig('sit'), 1500); result('bath', info.bath, { habit: info.bath === 'love' ? hmap.bath : null }); ds.clean = true; setTimeout(() => setTool('hand'), 2600); }
       }
     }
   };

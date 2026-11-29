@@ -7,11 +7,18 @@ const NS = 'http://www.w3.org/2000/svg';
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = (arr) => arr[(Math.random() * arr.length) | 0];
 
-const SPEED = { bublik: 0.95, starik: 0.55, raketa: 1.7 };
+const SPEED = { bublik: 0.95, starik: 0.55, raketa: 1.7, ten: 1.15, klever: 0.8, chip: 1.25, dale: 1.25, fox: 1.3, plusha: 1.05 };
+const LAZY = { starik: 0.45, raketa: 0.03, klever: 0.22, plusha: 0.24, fox: 0.08 };
 export const SPOTS = {
   bublik: { sleep: [3.75, 5.15], sit: [4.6, 6.0] },
   starik: { sleep: [7.7, 4.75], sit: [7.2, 5.1] },
   raketa: { sleep: [3.4, 7.2], sit: [6.2, 8.6] },
+  ten: { sleep: [9.1, 3.2], sit: [8.8, 4.6] },
+  klever: { sleep: [3.3, 6.6], sit: [5.0, 6.9] },
+  chip: { sleep: [3.4, 8.7], sit: [6.6, 7.2] },
+  dale: { sleep: [3.9, 9.0], sit: [7.2, 7.5] },
+  fox: { sleep: [9.0, 6.6], sit: [8.4, 6.9] },
+  plusha: { sleep: [4.6, 5.6], sit: [5.6, 6.6] },
 };
 
 export class World {
@@ -55,7 +62,7 @@ export class World {
   reattach() { this.actors.forEach((a) => { if (!a.el.isConnected) this.stage.sortLayer.appendChild(a.el); }); this.stage.resort(true); }
 
   draw(a) {
-    const s = 0.31 * (DOGS[a.key].size > 1 ? 1.04 : 1);
+    const s = 0.31 * Math.max(0.74, Math.min(1.08, DOGS[a.key].size || 1));
     a.inner.innerHTML = `<g class="actor-body ${a.mood} ${a.walking ? 'walking' : ''} ${a.extra || ''} ${DOGS[a.key].threeLegs ? 'limp' : ''}" transform="scale(${a.face * s} ${s}) translate(-56 -92)">${dogSVG(a.key, a.pose)}</g>${a.pose === 'sleep' ? `<g class="zzz" transform="translate(${a.face * 10} -14)"><text font-size="7">z</text><text font-size="5" x="4" y="-4">z</text></g>` : ''}`;
     a.body = a.inner.firstElementChild;
   }
@@ -108,6 +115,12 @@ export class World {
 
   decide(a, night) {
     const spot = SPOTS[a.key] || SPOTS.bublik;
+    // Dale never strays far from Chip
+    const chip = a.key === 'dale' && this.get('chip');
+    if (chip && !chip.locked && chip.pose !== 'sleep' && Math.hypot(a.x - chip.x, a.y - chip.y) > 1.3) {
+      const tx = chip.x + (chip.face > 0 ? -0.75 : 0.75), ty = chip.y + 0.35;
+      if (this.walkable(tx, ty)) return this.goTo(a, tx, ty, (b) => { b.timer = rnd(1, 2.5); }, true);
+    }
     const rain = this.opts.isRain && this.opts.isRain();
     if (night || rain) {
       // at night and in the rain dogs go to their favourite spot
@@ -119,8 +132,8 @@ export class World {
       this.setPose(a, 'stand'); this.react(a, 'stretch', 1800); a.timer = 2.2; return;
     }
     const r = Math.random();
-    const lazy = a.key === 'starik' ? 0.45 : a.key === 'raketa' ? 0.03 : 0.14;
-    const other = this.actors.find((b) => b !== a && !b.locked);
+    const lazy = LAZY[a.key] ?? 0.14;
+    const others = this.actors.filter((b) => b !== a && !b.locked); const other = others.length ? pick(others) : null;
     if (r < lazy) {
       const [sx, sy] = spot.sleep;
       return this.goTo(a, sx, sy, (b) => { this.face(b, a.key === 'starik' ? -1 : 1); this.setPose(b, 'sleep'); b.timer = rnd(10, 22); });

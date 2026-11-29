@@ -265,6 +265,19 @@ export function buildScene(st) {
   house += poly([[3.05, 4.2, 2.35], [4.5, 4.2, 2.35], [4.5, 5.0, 2.02], [3.05, 5.0, 2.02]], c.roof) + poly([[3.05, 5.0, 2.02], [4.5, 5.0, 2.02], [4.5, 5.0, 1.9], [3.05, 5.0, 1.9]], c.roofD) + poly([[4.5, 5.0, 2.02], [4.5, 4.2, 2.35], [4.5, 4.2, 2.23], [4.5, 5.0, 1.9]], c.roofD);
   const [lx, ly] = iso(4.75, 4.22, 1.75);
   house += `<path d="M${lx} ${ly - 4} v3" stroke="#6F685E" stroke-width="1"/><rect x="${lx - 2.2}" y="${ly - 1.5}" width="4.4" height="5.4" rx="1.6" fill="#FBF0D6" stroke="#6F685E" stroke-width=".9"/>`;
+  let garlandLit = '';
+  if (B.garland) {
+    const cols = ['#E7BB7E', '#CDA5AC', '#9DBBC9', '#F4EBDD'];
+    let wire = `M${P(hx0 - 0.3, hy1 + 0.44, 2.86)}`, bulbs = '';
+    for (let i = 1; i <= 12; i++) {
+      const x = hx0 - 0.3 + (i / 12) * (hx1 - hx0 + 0.6), xm = x - (hx1 - hx0 + 0.6) / 24;
+      wire += ` Q${P(xm, hy1 + 0.44, 2.62)} ${P(x, hy1 + 0.44, 2.86)}`;
+      const [bx2, by2] = iso(xm, hy1 + 0.44, 2.7);
+      bulbs += `<circle cx="${bx2.toFixed(1)}" cy="${by2.toFixed(1)}" r="1.700" fill="${cols[i % 4]}"/>`;
+      garlandLit += `<circle cx="${bx2.toFixed(1)}" cy="${by2.toFixed(1)}" r="7" fill="url(#glow)" opacity=".75"/><circle cx="${bx2.toFixed(1)}" cy="${by2.toFixed(1)}" r="1.900" fill="#FFE9B0"/>`;
+    }
+    house += `<path d="${wire}" fill="none" stroke="#6F685E" stroke-width=".7"/>${bulbs}`;
+  }
   house += mat;
   // flower bed by the wall
   let bed = '';
@@ -313,6 +326,29 @@ export function buildScene(st) {
     fl.sort((p, q) => p[0] + p[1] - q[0] - q[1]).forEach(([x, y], i) => { g += flower(x, y, cols[i % 5], Rg, 1.3); });
     add(8.3 + 8.7, g, 'data-hot="garden"');
   }
+  // vet corner: a white cabinet with a cross by the house wall
+  if (B.vet) {
+    const [vx, vy] = iso(5.65, 4.5, 1.35);
+    add(5.6 + 4.6, `${box(5.2, 4.3, 0, 6.1, 4.7, 1.25, '#FBF6EC', '#EFE5D4', '#DDD0BB')}${faceY(5.2, 4.7, 0, `<rect x="2" y="-17" width="10.4" height="14" rx="1.4" fill="#fff" opacity=".55"/><path d="M7.2 -14 v8 M3.2 -10 h8" stroke="#9DBBC9" stroke-width="2.6" stroke-linecap="round"/><path d="M0 -20 h14.4" stroke="#000" stroke-opacity=".06"/>`)}<g transform="translate(${vx} ${vy})"><rect x="-6" y="-7" width="5" height="7" rx="1.2" fill="#9DBBC9"/><rect x="-6" y="-8.4" width="5" height="2" rx=".8" fill="#F4EBDD"/><rect x="1" y="-5" width="4.4" height="5" rx="1.2" fill="#CDA5AC"/><path d="M3.2 -5 v-3" stroke="#8A6A52" stroke-width="1"/></g>`, 'data-hot="vet"');
+  }
+  // warm room: a small insulated hut with a stove pipe
+  if (B.warm) {
+    const wc = { roof: '#B98D6B', roofD: '#9C7558', wallL: '#F4E7D2', wallR: '#DFCDB2', barge: '#FBF4E8', trim: c.trim };
+    const [sx, sy] = iso(0.55, 5.0, 2.3);
+    add(1.6 + 5.85, `${poly([[0.1, 6.05, 0], [1.9, 6.05, 0], [2.05, 4.8, 0], [0.3, 4.8, 0]], '#2E2A26', 'opacity=".12"')}${box(0.42, 4.9, 1.2, 0.68, 5.1, 2.3, '#8E8779', '#7C766A', '#6A655B')}<g transform="translate(${sx} ${sy})" class="smoke"><circle class="puff p1" r="2.6" fill="#fff"/><circle class="puff p2" r="3.2" fill="#fff"/></g>` + gableHouse({
+      x0: 0.3, y0: 4.8, x1: 1.7, y1: 5.85, h: 1.1, rh: 1.8, ov: 0.18, c: wc, rows: 3, seed: 14, snow,
+      sideX: `<path d="M3 0 v-11 a5.4 5.4 0 0 1 10.800 0 v11 Z" fill="#8A6A52"/><path d="M5 -2 v-8.500 a3.400 3.400 0 0 1 6.800 0 v8.500 Z" fill="#FFD98A" opacity=".85"/>`,
+      sideY: `<rect x="5" y="-13" width="9" height="8" rx="1.6" fill="#FBF6EC"/><rect x="6.2" y="-11.800" width="6.600" height="5.600" rx="1" fill="url(#winDay)"/><path d="M1 -4 h20" stroke="#000" stroke-opacity=".07"/>`,
+    }), 'data-hot="warm"');
+  }
+  // training ground along the front fence
+  if (B.training) {
+    const cone = (x, y) => { const [a, b] = iso(x, y); return `<g transform="translate(${a} ${b})"><ellipse cx="0" cy="0" rx="4" ry="1.6" fill="#2E2A26" opacity=".14"/><path d="M-3.400 0 L0 -9 L3.400 0 Z" fill="#C9826B"/><path d="M-1.900 -4 h3.800" stroke="#F4EBDD" stroke-width="1.400"/></g>`; };
+    const [h0x, h0y] = iso(4.3, 9.15), [h1x, h1y] = iso(4.3, 9.95), [rx, ry] = iso(3.25, 9.6);
+    add(4.3 + 9.6, `<g><ellipse cx="${(h0x + h1x) / 2}" cy="${(h0y + h1y) / 2 + 1}" rx="13" ry="3" fill="#2E2A26" opacity=".12"/><path d="M${h0x} ${h0y} v-11 M${h1x} ${h1y} v-11" stroke="#FBF4E8" stroke-width="2.600" stroke-linecap="round"/><path d="M${h0x} ${h0y - 7} L${h1x} ${h1y - 7}" stroke="#9DBBC9" stroke-width="2.400" stroke-linecap="round"/><path d="M${h0x} ${h0y - 3.5} L${h1x} ${h1y - 3.5}" stroke="#E7BB7E" stroke-width="2" stroke-linecap="round"/><circle cx="${h0x}" cy="${h0y - 12}" r="1.800" fill="#C9826B"/><circle cx="${h1x}" cy="${h1y - 12}" r="1.800" fill="#C9826B"/></g>
+      <g transform="translate(${rx} ${ry})"><ellipse cx="0" cy="0" rx="7" ry="2.200" fill="#2E2A26" opacity=".14"/><path d="M0 0 v-5" stroke="#A98C6A" stroke-width="2.400" stroke-linecap="round"/><ellipse cx="0" cy="-14" rx="6" ry="9" fill="none" stroke="#CDA5AC" stroke-width="2.600"/><path d="M-5.300 -18 a6 9 0 0 1 4 -4.700" fill="none" stroke="#fff" stroke-width="1" opacity=".7"/></g>
+      ${cone(5.3, 9.7)}${cone(6.0, 9.75)}${cone(6.7, 9.7)}`, 'data-hot="training"');
+  }
   add(8.9 + 5.9, line.replace(/^<g data-sort="[^"]*">/, '<g>'));
   // ball
   const [mx, my] = iso(5.6, 8.2);
@@ -337,6 +373,15 @@ export function buildScene(st) {
   // mailbox
   const [px, py] = iso(11.2, 7.0, -0.2);
   front += `<g transform="translate(${px} ${py})" data-hot="mailbox" id="mailbox"><ellipse cx="1" cy="0" rx="6" ry="2.2" fill="#2E2A26" opacity=".18"/><path d="M0 0 V-17" stroke="#A98C6A" stroke-width="3" stroke-linecap="round"/><path d="M-8 -17 v-7 a5 5 0 0 1 5 -5 h8 a5 5 0 0 1 5 5 v7 Z" fill="#9DBBC9"/><path d="M-8 -17 v-7 a5 5 0 0 1 10 0 v7 Z" fill="#7FA0B1"/><path d="M-5.5 -22 h5" stroke="#F4EBDD" stroke-width="1.2" stroke-linecap="round"/><g class="mail-flag"><path d="M8 -20 v-10" stroke="#8A6A52" stroke-width="1.3"/><path d="M8 -30 h6 v4.5 h-6 Z" fill="#C9826B"/></g></g>`;
+  // festival bunting along the right fence
+  if (B.flags) {
+    const [f0x, f0y] = iso(10.2, 6.1, 1.95), [f1x, f1y] = iso(10.2, 9.9, 1.75);
+    const cols = ['#C9826B', '#F4EBDD', '#9DBBC9', '#E7BB7E', '#CDA5AC', '#A3B29A'];
+    let fl = '';
+    for (let i = 1; i < 10; i++) { const t = i / 10, x = f0x + (f1x - f0x) * t, y = f0y + (f1y - f0y) * t + Math.sin(t * Math.PI) * 7; fl += `<path class="swing" style="animation-delay:-${(i * 0.37).toFixed(2)}s;transform-origin:${x.toFixed(1)}px ${y.toFixed(1)}px" d="M${(x - 2.6).toFixed(1)} ${(y - 0.6).toFixed(1)} L${(x + 2.6).toFixed(1)} ${(y + 0.6).toFixed(1)} L${x.toFixed(1)} ${(y + 6.4).toFixed(1)} Z" fill="${cols[i % 6]}"/>`; }
+    const [pfx, pfy] = iso(10.2, 9.9, 0);
+    front += `<g><path d="M${pfx} ${pfy} v-${1.8 * U}" stroke="#B98D6B" stroke-width="3" stroke-linecap="round"/><path d="M${f0x} ${f0y} Q${(f0x + f1x) / 2} ${(f0y + f1y) / 2 + 11} ${f1x} ${f1y}" fill="none" stroke="#8E8779" stroke-width=".8"/>${fl}</g>`;
+  }
   front += bush(9.6, 9.6, S, 51, 8) + bush(0.3, 9.7, S, 52, 7);
   if (B.clean) { const Rf = rng(61); for (let i = 0; i < 5; i++) front += flower(9.2 + Rf() * 0.8, 8.6 + Rf() * 0.9, ['#F4EBDD', '#CDA5AC', '#E7BB7E'][i % 3], Rf); }
 
@@ -348,6 +393,7 @@ export function buildScene(st) {
     ${halo(2.2, 4.2, 1.6, 26, st.dark ? 0 : 0.8)}${halo(5.2, 4.2, 1.6, 26, 0.8)}${st.dark ? '' : halo(6.2, 2.5, 1.6, 28, 0.8)}
     ${ground(3.6, 5.6, `<ellipse cx="0" cy="0" rx="44" ry="22" fill="url(#glow)" opacity=".5"/>`)}
     <rect x="${lx - 2.2}" y="${ly - 1.5}" width="4.4" height="5.4" rx="1.6" fill="#FFE2A0"/>${halo(4.75, 4.22, 1.6, 22, 0.9)}
+    ${garlandLit}${B.warm ? `${halo(1.0, 5.85, 0.6, 16, 0.9)}${halo(1.7, 5.3, 0.5, 13, 0.8)}` : ''}
     ${B.lantern ? `${halo(9.2, 7.4, 2.1, 34, 1)}${ground(9.2, 7.4, `<ellipse cx="0" cy="0" rx="36" ry="36" fill="url(#glow)" opacity=".55"/>`)}<path d="M${P(9.2, 7.4, 1.88)} l-3.4 0 l1.2 -7.4 h4.4 l1.2 7.4 Z" fill="#FFE2A0"/>` : ''}
   </g>`;
 

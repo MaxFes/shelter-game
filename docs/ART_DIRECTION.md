@@ -2,7 +2,7 @@
 
 *Every paw deserves a home.*
 
-This document records the decisions behind the first prototype. Everything described below is already implemented in code and visible in the game.
+This document records the art and design decisions behind the game. Everything described below is already implemented in code and visible in the game.
 
 ## 1. Mood (a moodboard in words)
 
@@ -87,8 +87,9 @@ Fonts are stored in `assets/fonts`; there are no external requests.
 1. **Shelter yard.** The main and first screen. Dogs, the house, kennels, the gate, the mailbox, bowls and weeds are all tappable.
 2. **Dog card.** A large living portrait, character, trust, story, health, revealed and hidden habits.
 3. **Care.** A room with a window showing the same time of day. Five tools: pet, feed, brush, play, bathe.
+   **Mini-games.** Walk, fetch, training and treat search share one meadow backdrop tinted by the time of day.
 4. **Family matching.** Profiles with portraits, questions, a trial meeting, pros and cons tied to the dog's habits.
-5. **Farewell.** Sunset, the gate, the road to town. Five lines, after which Bublik leaves.
+5. **Farewell.** Sunset, the gate, the road to town. Five lines, after which the dog leaves.
 6. **Letter.** An envelope, handwriting, a photo from the new home.
 7. **Stories.** The album, chapters, the previous owner's notebook.
 8. **Development.** Upgrades appear in the yard immediately; the roof colour changes on the fly.
@@ -103,12 +104,17 @@ Fonts are stored in `assets/fonts`; there are no external requests.
 
 ## 9. Story structure
 
-Seven chapters (full list in `js/data.js`, `CHAPTERS`). Two are fully playable in the prototype:
+Seven chapters and an epilogue (list in `js/data.js` and `js/story.js`, `CHAPTERS`). All are playable:
 
-- **Chapter 1. A New Home.** A rainy evening, Bublik at the gate, the first dinner, a mat by the door, a morning with Mikhalych, clearing the yard, Starik's return.
-- **Chapter 2. The First Farewell.** A portrait by Liza, three families, questions and trial meetings, the farewell, the letter.
+1. **A New Home.** A rainy evening, Bublik at the gate, clearing the yard, Starik's return.
+2. **The First Farewell.** A portrait by Liza, three families, the farewell, the letter.
+3. **Those Nobody Notices.** Restless Raketa and shy Ten, who has to come in by herself.
+4. **The Big Storm.** Winter, three-legged Klever, the inseparable Chip and Dale; the town helps.
+5. **Traces of the Past.** Fox digs up four finds that explain why the shelter went dark.
+6. **A Town of Friends.** Puppy Plusha and a summer festival where every adopted dog visits.
+7. **A House of Hope.** A year later Nina Sergeevna returns, and Starik's story ends in one of three ways.
 
-The prototype ends with Raketa bursting into the yard, the start of chapter 3.
+After the ending the shelter keeps living: seasons turn, postcards arrive, guests visit.
 The through-line is the notebook of Nina Sergeevna, the previous owner. Its pages open as the game progresses.
 
 ## 10. Game loop

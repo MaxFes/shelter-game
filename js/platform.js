@@ -23,27 +23,42 @@ export const haptic = {
   tick() { try { tg && tg.HapticFeedback && tg.HapticFeedback.selectionChanged(); } catch (e) { /* */ } },
 };
 
-export function share(text) {
-  const url = 'https://t.me/share/url?url=' + encodeURIComponent(location.href.split('#')[0]) + '&text=' + encodeURIComponent(text);
+// Direct link to the Mini App (https://t.me/<bot>/<app>). When empty, the page URL is shared instead.
+export const APP_LINK = 'https://t.me/dogsheltergame_bot/play';
+export const startParam = () => { try { return (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || new URLSearchParams(location.search).get('startapp') || ''; } catch (e) { return ''; } };
+const appUrl = (param) => (APP_LINK ? `${APP_LINK}?startapp=${param}` : `${location.href.split(/[?#]/)[0]}?startapp=${param}`);
+export function share(text, param = 'gift') {
+  const link = appUrl(param);
+  const url = 'https://t.me/share/url?url=' + encodeURIComponent(link) + '&text=' + encodeURIComponent(text);
   try { if (inTelegram && tg.openTelegramLink) { tg.openTelegramLink(url); return; } } catch (e) { /* */ }
-  if (navigator.share) navigator.share({ text, url: location.href }).catch(() => {}); else window.open(url, '_blank');
+  if (navigator.share) navigator.share({ text, url: link }).catch(() => {}); else window.open(url, '_blank');
 }
+export const canStory = () => !!(inTelegram && tg.shareToStory);
+export function shareStory(text) {
+  if (!canStory()) return false;
+  try { tg.shareToStory(new URL('assets/share.jpg', location.href).href, { text }); return true; } catch (e) { return false; }
+}
+export const canHome = () => !!(inTelegram && tg.addToHomeScreen);
+export function addHome() { try { tg.addToHomeScreen(); } catch (e) { /* */ } }
 
 // ── saves: localStorage + Telegram CloudStorage ──
 const KEY = 'shelter-save-v1';
+const CHUNK = 3600;
+const cloudGet = (keys) => new Promise((res) => { try { tg.CloudStorage.getItems(keys, (err, v) => res(err ? null : v)); } catch (e) { res(null); } });
+async function cloudLoad() {
+  const head = await cloudGet([KEY, KEY + '_n']); if (!head) return null;
+  const n = +head[KEY + '_n'] || 0;
+  let raw = head[KEY];
+  if (n > 0) { const parts = await cloudGet(Array.from({ length: n }, (_, i) => `${KEY}_${i}`)); if (!parts) return null; raw = Array.from({ length: n }, (_, i) => parts[`${KEY}_${i}`] || '').join(''); }
+  try { return raw ? JSON.parse(raw) : null; } catch (e) { return null; }
+}
 export function loadSave() {
   return new Promise((res) => {
     let local = null;
     try { local = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { /* */ }
-    if (inTelegram && tg.CloudStorage) {
-      const timer = setTimeout(() => res(local), 1200);
-      try {
-        tg.CloudStorage.getItem(KEY, (err, v) => {
-          clearTimeout(timer);
-          let cloud = null; try { cloud = v ? JSON.parse(v) : null; } catch (e) { /* */ }
-          res(cloud && (!local || (cloud.savedAt || 0) >= (local.savedAt || 0)) ? cloud : local);
-        });
-      } catch (e) { clearTimeout(timer); res(local); }
+    if (inTelegram && tg.CloudStorage && tg.CloudStorage.getItems) {
+      const timer = setTimeout(() => res(local), 1800);
+      cloudLoad().then((cloud) => { clearTimeout(timer); res(cloud && (!local || (cloud.savedAt || 0) >= (local.savedAt || 0)) ? cloud : local); });
     } else res(local);
   });
 }
@@ -54,10 +69,17 @@ export function save(state) {
     state.savedAt = Date.now();
     const s = JSON.stringify(state);
     try { localStorage.setItem(KEY, s); } catch (e) { /* */ }
-    try { if (inTelegram && tg.CloudStorage && s.length < 4000) tg.CloudStorage.setItem(KEY, s, () => {}); } catch (e) { /* */ }
+    try {
+      if (inTelegram && tg.CloudStorage) {
+        // a CloudStorage value is limited to 4096 characters, so the save is split into chunks
+        const n = Math.ceil(s.length / CHUNK);
+        for (let i = 0; i < n; i++) tg.CloudStorage.setItem(`${KEY}_${i}`, s.slice(i * CHUNK, (i + 1) * CHUNK), () => {});
+        tg.CloudStorage.setItem(KEY + '_n', String(n), () => {});
+      }
+    } catch (e) { /* */ }
   }, 400);
 }
-export function wipeSave() { try { localStorage.removeItem(KEY); if (inTelegram && tg.CloudStorage) tg.CloudStorage.removeItem(KEY, () => {}); } catch (e) { /* */ } }
+export function wipeSave() { try { localStorage.removeItem(KEY); if (inTelegram && tg.CloudStorage) { tg.CloudStorage.removeItem(KEY, () => {}); tg.CloudStorage.removeItem(KEY + '_n', () => {}); } } catch (e) { /* */ } }
 
 // ── sound: warm ambient, rain, birds and soft UI clicks ──
 class Sound {
