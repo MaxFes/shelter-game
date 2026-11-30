@@ -14,7 +14,7 @@ const TOYS = [{ key: 'ball', label: 'Мяч' }, { key: 'squeak', label: 'Пищ�
 const LINES = {
   bublik: {
     intro: ['Бублик сидит на коврике и делает вид, что оказался тут случайно.', 'Бублик смотрит на вас. Хвост отбивает осторожный ритм.', 'Бублик ждал. Но так, чтобы вы не догадались.'],
-    head_love: 'Бублик подставляет левое ухо и закрывает глаза. Кажется, нашлось то самое место.',
+    head_love: 'Бублик подставляет правое ухо и закрывает глаза. Кажется, нашлось то самое место.',
     back_ok: 'Бублик терпеливо принимает поглаживания. Приятно, но ухо было бы лучше.',
     chest_ok: 'Бублик привалился к вашей руке всем весом. Весит он немало.',
     chest_early: 'Бублик отступает на шаг. Пока рано. Он ещё не решил, кто вы.',
@@ -127,7 +127,11 @@ export function openCare(game, key) {
     $('#carePat').innerHTML = Array.from({ length: 5 }, (_, i) => `<i class="${i < ds.patience ? 'on' : ''}">${icon('paw')}</i>`).join('');
   };
   hud();
-  say(ds.patience > 0 ? L.intro[(Math.random() * L.intro.length) | 0] : tired());
+  // a dog that was asleep in the yard wakes up first, so both scenes agree
+  const yardActor = game.world.get(key);
+  const woke = ds.patience > 0 && yardActor && yardActor.pose === 'sleep';
+  say(ds.patience > 0 ? (woke ? `${game.dname(key)} ${byG(key, 'просыпается и потягивается', 'просыпается и потягивается', 'просыпаются и потягиваются')}. ` : '') + L.intro[(Math.random() * L.intro.length) | 0] : tired());
+  if (woke) { drawRig('sleep'); setTimeout(() => { if (pose === 'sleep' && ds.patience > 0) drawRig('sit'); }, 900); }
   const hmap = info.hmap || {};
   if (hmap.dusk && (time === 'sunset' || time === 'night') && !ds.habits.includes(hmap.dusk)) { ds.habits.push(hmap.dusk); game.addTrust(key, 4); setTimeout(() => game.discover(key, hmap.dusk), 1200); }
   if (ds.patience <= 0) { drawRig('sleep'); }

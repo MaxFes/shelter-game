@@ -43,6 +43,7 @@ export const game = {
     this.world = new World(this.stage, {
       onDogTap: (a) => this.dogTap(a), isNight: () => this.state.phase === 'night', isRain: () => this.state.weather === 'rain',
       onMeet: (a, b) => this.onMeet(a, b),
+      isTired: (k) => { const d = this.state.dogs[k]; return !!d && !d.hidden && !d.adopted && !d.gone && d.patience <= 0; },
     });
     this.weather = new Weather($('#weather'));
     this.weather.onThunder = () => this.thunder();
@@ -106,6 +107,7 @@ export const game = {
         const sp = SPOTS[key] || SPOTS.bublik;
         if (d.hidden) { const a = this.world.add(key, 9.35, 3.1, { locked: true, mood: 'scared' }); this.world.face(a, -1); this.world.setPose(a, 'sit'); } else this.world.add(key, sp.sit[0], sp.sit[1]);
         if (key === 'chip') this.world.add('dale', sp.sit[0] + 0.7, sp.sit[1] + 0.4);
+        if (!d.hidden && d.patience <= 0) { this.world.rest(this.world.get(key), true); if (key === 'chip') this.world.rest(this.world.get('dale'), true); }
       }
     }
   },
@@ -239,6 +241,8 @@ export const game = {
   async afterCare(key) {
     const st = this.state, a = this.world.get(key);
     if (a) { a.locked = false; a.timer = 1.5; }
+    // a dog that fell asleep indoors is found asleep at its spot, not running around
+    if (a && this.world.isTired(a)) { this.world.rest(a, true); const dl = key === 'chip' && this.world.get('dale'); if (dl) this.world.rest(dl, true); }
     this.hud();
     if (st.step === 'bed' && !st.seen.bedHint) { st.seen.bedHint = true; await wait(500); this.toast({ icon: 'bed', title: 'Бублик сыт', text: 'Теперь ему нужно место для сна. Нажмите на будку.' }); }
     this.checkProgress(true); this.quest();

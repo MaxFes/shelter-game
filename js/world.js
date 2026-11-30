@@ -121,6 +121,8 @@ export class World {
       const tx = chip.x + (chip.face > 0 ? -0.75 : 0.75), ty = chip.y + 0.35;
       if (this.walkable(tx, ty)) return this.goTo(a, tx, ty, (b) => { b.timer = rnd(1, 2.5); }, true);
     }
+    // a dog that has run out of attention stays asleep at its spot until it rests
+    if (this.isTired(a)) { this.rest(a); return; }
     const rain = this.opts.isRain && this.opts.isRain();
     if (night || rain) {
       // at night and in the rain dogs go to their favourite spot
@@ -155,6 +157,17 @@ export class World {
     if (r < lazy + 0.58) { this.setPose(a, 'stand'); this.react(a, 'sniff', 2400); a.timer = rnd(2.5, 4); return; }
     const [x, y] = this.randomPoint();
     this.goTo(a, x, y);
+  }
+
+  isTired(a) { return !!(this.opts.isTired && this.opts.isTired(a.key === 'dale' ? 'chip' : a.key)); }
+
+  // walk to the sleep spot and sleep there; `now` skips the walk (the dog fell asleep indoors)
+  rest(a, now) {
+    const [sx, sy] = (SPOTS[a.key] || SPOTS.bublik).sleep;
+    const lie = (b) => { this.face(b, b.key === 'starik' ? -1 : 1); this.setPose(b, 'sleep'); b.timer = rnd(4, 8); };
+    if (now) { a.mode = 'idle'; a.walking = false; a.then = null; a.x = sx; a.y = sy; this.place(a); this.setClass(a); return lie(a); }
+    if (Math.hypot(a.x - sx, a.y - sy) > 0.3) return this.goTo(a, sx, sy, lie);
+    if (a.pose !== 'sleep') lie(a); else a.timer = rnd(4, 8);
   }
 
   // the dog runs up to greet the player

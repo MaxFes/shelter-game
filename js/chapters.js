@@ -152,6 +152,7 @@ export const chapterMixin = {
     if (a) { a.locked = false; a.timer = 1; }
     if (score === null) return;
     d.used = d.used || {}; d.used['act_' + kind] = 1; d.patience = Math.max(0, d.patience - 2);
+    if (a && d.patience <= 0) a.timer = 0.3; // tired after the activity: heads straight to bed
     this.addTrust(key, [1, 3, 5, 7][score]);
     const habit = (DOG_INFO[key].hmap || {})[kind];
     // a habit shows on a good attempt, or on any completed attempt from the second try on
