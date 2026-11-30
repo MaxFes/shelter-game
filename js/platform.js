@@ -83,19 +83,19 @@ export function wipeSave() { try { localStorage.removeItem(KEY); if (inTelegram 
 
 // ── sound: warm ambient, rain, birds and soft UI clicks ──
 class Sound {
-  constructor() { this.on = true; this.ctx = null; this.mood = 'day'; }
+  constructor() { this.on = true; this.ctx = null; this.mood = 'day'; this.vol = 0.45; this.away = false; }
   ensure() {
     if (this.ctx || !this.on) return;
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     this.ctx = new AC();
-    this.master = this.ctx.createGain(); this.master.gain.value = 0.55; this.master.connect(this.ctx.destination);
+    this.master = this.ctx.createGain(); this.master.gain.value = this.vol; this.master.connect(this.ctx.destination);
     this.pad = this.ctx.createGain(); this.pad.gain.value = 0; this.pad.connect(this.master);
     this.rainG = this.ctx.createGain(); this.rainG.gain.value = 0; this.rainG.connect(this.master);
     // noise for rain and wind
     const len = this.ctx.sampleRate * 2, buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate), d = buf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
     const n = this.ctx.createBufferSource(); n.buffer = buf; n.loop = true;
-    const bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2400; bp.Q.value = 0.4;
+    const bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1500; bp.Q.value = 0.5;
     n.connect(bp); bp.connect(this.rainG); n.start();
     this.noiseBuf = buf;
     this.setMood(this.mood);
@@ -105,7 +105,7 @@ class Sound {
     this.mood = m;
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
-    this.rainG.gain.linearRampToValueAtTime(m === 'rain' ? 0.16 : 0, t + 2.5);
+    this.rainG.gain.linearRampToValueAtTime(m === 'rain' ? 0.055 : 0, t + 2.5);
     this.pad.gain.linearRampToValueAtTime(m === 'rain' ? 0.5 : 0.8, t + 2);
   }
   loop() {
@@ -114,7 +114,7 @@ class Sound {
     let i = 0;
     const play = () => {
       if (!this.ctx) return;
-      if (this.on && this.ctx.state === 'running') {
+      if (this.on && !this.away && this.ctx.state === 'running') {
         const set = (this.mood === 'night' || this.mood === 'rain' || this.mood === 'sunset') ? chords.night : chords.day;
         const ch = set[i++ % set.length], t = this.ctx.currentTime;
         ch.forEach((f, k) => {
@@ -134,27 +134,27 @@ class Sound {
     play();
   }
   bell(f, vol = 0.06, delay = 0) {
-    if (!this.ctx || !this.on) return;
+    if (!this.ctx || !this.on || this.away) return;
     const t = this.ctx.currentTime + delay, o = this.ctx.createOscillator(), g = this.ctx.createGain();
     o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.6);
     o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 1.7);
   }
   bird(delay = 0) {
-    if (!this.ctx || !this.on) return;
+    if (!this.ctx || !this.on || this.away) return;
     const t0 = this.ctx.currentTime + delay;
     for (let i = 0; i < 3; i++) {
       const t = t0 + i * 0.14, o = this.ctx.createOscillator(), g = this.ctx.createGain();
-      o.type = 'sine'; o.frequency.setValueAtTime(2600 + Math.random() * 900, t); o.frequency.exponentialRampToValueAtTime(3400 + Math.random() * 800, t + 0.08);
-      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.018, t + 0.02); g.gain.linearRampToValueAtTime(0, t + 0.1);
+      o.type = 'sine'; o.frequency.setValueAtTime(2100 + Math.random() * 600, t); o.frequency.exponentialRampToValueAtTime(2700 + Math.random() * 500, t + 0.08);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.012, t + 0.02); g.gain.linearRampToValueAtTime(0, t + 0.1);
       o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 0.12);
     }
   }
   cricket(delay = 0) {
-    if (!this.ctx || !this.on) return;
+    if (!this.ctx || !this.on || this.away) return;
     const t0 = this.ctx.currentTime + delay;
     for (let i = 0; i < 6; i++) {
       const t = t0 + i * 0.07, o = this.ctx.createOscillator(), g = this.ctx.createGain();
-      o.type = 'square'; o.frequency.value = 4200; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.004, t + 0.01); g.gain.linearRampToValueAtTime(0, t + 0.04);
+      o.type = 'sine'; o.frequency.value = 2900; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.006, t + 0.01); g.gain.linearRampToValueAtTime(0, t + 0.04);
       o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 0.05);
     }
   }
@@ -183,9 +183,27 @@ class Sound {
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.03, t + 0.03); g.gain.linearRampToValueAtTime(0, t + 0.16);
     n.connect(f); f.connect(g); g.connect(this.master); n.start(t, Math.random()); n.stop(t + 0.2);
   }
+  // The app is being hidden or closed: fade out fast and stop the audio clock, so nothing is cut mid-wave.
+  pause() {
+    this.away = true;
+    if (!this.ctx) return;
+    try { const t = this.ctx.currentTime; this.master.gain.cancelScheduledValues(t); this.master.gain.setTargetAtTime(0, t, 0.015); } catch (e) { /* */ }
+    clearTimeout(this.sus); this.sus = setTimeout(() => { if (this.away && this.ctx) this.ctx.suspend().catch(() => {}); }, 90);
+  }
+  wake() {
+    this.away = false; clearTimeout(this.sus);
+    if (!this.ctx || !this.on) return;
+    this.ctx.resume().then(() => { const t = this.ctx.currentTime; this.master.gain.cancelScheduledValues(t); this.master.gain.setTargetAtTime(this.vol, t, 0.4); }).catch(() => {});
+  }
   toggle(on) {
     this.on = on;
-    if (!on && this.ctx) this.ctx.suspend(); else if (on) { this.ensure(); this.ctx && this.ctx.resume(); }
+    if (!on && this.ctx) this.pause(); else if (on) { this.ensure(); this.wake(); }
   }
 }
 export const sound = new Sound();
+document.addEventListener('visibilitychange', () => (document.hidden ? sound.pause() : sound.wake()));
+window.addEventListener('pagehide', () => sound.pause());
+window.addEventListener('pageshow', () => { if (!document.hidden) sound.wake(); });
+window.addEventListener('blur', () => sound.pause());
+window.addEventListener('focus', () => { if (!document.hidden) sound.wake(); });
+try { if (tg && tg.onEvent) { tg.onEvent('deactivated', () => sound.pause()); tg.onEvent('activated', () => sound.wake()); } } catch (e) { /* */ }

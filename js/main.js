@@ -1,6 +1,7 @@
 // Shelter: game state, story flow and the glue between all screens.
 import { Stage } from './stage.js';
 import { World, Weather, makeGrain, SPOTS } from './world.js';
+import { WEEDS, iso } from './art/scene.js';
 import { DOGS } from './art/dog.js';
 import { icon } from './art/icons.js';
 import { personPortrait, PEOPLE } from './art/people.js';
@@ -47,6 +48,7 @@ export const game = {
     this.weather.onThunder = () => this.thunder();
     this.syncActors(); this.syncAtmosphere(true);
     this.nav(); this.hud(); this.quest();
+    this.initZoom(); this.markWeeds();
     this.stage.svg.addEventListener('click', (e) => this.worldTap(e));
     document.addEventListener('pointerdown', () => sound.ensure(), { once: true });
     document.addEventListener('visibilitychange', () => { if (document.hidden) save(this.state); });
@@ -61,7 +63,40 @@ export const game = {
   save() { save(this.state); },
   timeKey() { return this.state.weather === 'rain' ? 'rain' : this.state.phase; },
   sceneState() { const s = this.state; return { season: s.season, paint: s.paint, build: s.build, weeds: s.weeds, dark: s.step === 'intro' || s.step === 'meet' }; },
-  rerender() { this.stage.render(this.sceneState(), true); this.world.reattach(); this.mailFlag(); },
+  rerender() { this.stage.render(this.sceneState(), true); this.world.reattach(); this.mailFlag(); this.markWeeds(); },
+  // The last weeds can hide behind a dog or the fence: point at them with markers that are always on top.
+  markWeeds() {
+    const st = this.state, fx = this.stage.fx; if (!fx) return;
+    fx.querySelectorAll('.weed-mark').forEach((m) => m.remove());
+    if (st.step !== 'weeds' || st.build.clean) return;
+    const left = WEEDS.map((_, i) => i).filter((i) => !(st.weeds || []).includes(i));
+    if (left.length > 4) return;
+    for (const i of left) {
+      const [x, y] = iso(WEEDS[i][0], WEEDS[i][1]);
+      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      g.setAttribute('class', 'weed-mark'); g.setAttribute('data-weedmark', i); g.setAttribute('transform', `translate(${x} ${y})`);
+      g.innerHTML = '<circle r="15" cy="-6" fill="transparent"/><g class="weed-mark-in"><ellipse cx="0" cy="0" rx="9" ry="4.500" fill="none" stroke="#FFF6DC" stroke-width="1.600"/><path d="M0 -21 l-4.500 -6 h9 Z" fill="#FFF6DC"/><circle cx="0" cy="-30" r="2.200" fill="#FFF6DC"/></g>';
+      fx.appendChild(g);
+    }
+  },
+  initZoom() {
+    const host = this.stage.host, svg = this.stage.svg, pts = new Map(), MAX = 1.35, cl = (v, a, b) => Math.max(a, Math.min(b, v));
+    let z = 1, tx = 0, ty = 0, d0 = 0, z0 = 1, travel = 0; this.dragged = false;
+    const apply = () => { const r = host.getBoundingClientRect(), mx = r.width * (z - 1) / 2, my = r.height * (z - 1) / 2; tx = cl(tx, -mx, mx); ty = cl(ty, -my, my); svg.style.transform = z > 1.004 ? `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) scale(${z.toFixed(3)})` : ''; };
+    const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+    host.addEventListener('pointerdown', (e) => { pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pts.size === 1) { travel = 0; this.dragged = false; } if (pts.size === 2) { d0 = dist(); z0 = z; this.dragged = true; } });
+    host.addEventListener('pointermove', (e) => {
+      const p = pts.get(e.pointerId); if (!p) return;
+      const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+      if (pts.size >= 2) { z = cl(z0 * dist() / (d0 || 1), 1, MAX); tx += dx / 2; ty += dy / 2; apply(); }
+      else if (z > 1.004) { travel += Math.abs(dx) + Math.abs(dy); if (travel > 8) this.dragged = true; tx += dx; ty += dy; apply(); }
+    });
+    const up = (e) => { pts.delete(e.pointerId); if (z < 1.04) { z = 1; tx = ty = 0; apply(); } };
+    host.addEventListener('pointerup', up); host.addEventListener('pointercancel', up); host.addEventListener('pointerleave', up);
+    host.addEventListener('wheel', (e) => { e.preventDefault(); z = cl(z - e.deltaY * 0.002, 1, MAX); apply(); }, { passive: false });
+    // a pinch or a pan must not count as a tap on the yard
+    host.addEventListener('click', (e) => { if (this.dragged) { e.stopPropagation(); e.preventDefault(); this.dragged = false; } }, true);
+  },
   syncActors() {
     const st = this.state;
     for (const key of Object.keys(st.dogs)) {
@@ -102,6 +137,7 @@ export const game = {
       if (ok && !st.dogs.starik) q = { text: 'Бублик вам доверяет', hint: 'Нажмите на дом и ложитесь спать. Утро принесёт новости' };
       else if (!ok) q = { text: 'Завоюйте доверие Бублика', hint: `Доверие ${Math.min(b.trust, 60)} из 60, привычки ${Math.min(b.habits.length, 4)} из 4. Ухаживайте и пробуйте разное` };
     }
+    if (st.step === 'weeds') { const left = WEEDS.length - (st.weeds || []).length; q = { text: 'Расчистите двор от бурьяна', hint: left <= 4 ? `Осталось: ${left}. Они отмечены стрелками` : left < WEEDS.length ? `Осталось: ${left}` : 'Нажимайте на сорняки' }; }
     if (st.step === 'letterWait') q = { text: 'Ждём вестей от Бублика', hint: 'Письмо придёт утром. Нажмите на дом, чтобы лечь спать' };
     if (!q) { el.classList.remove('show'); return; }
     el.innerHTML = `<span class="quest-dot"></span><div><b>${q.text}</b><i>${q.hint}</i></div>`;
@@ -279,7 +315,8 @@ export const game = {
     const twin = this.stage.svg.querySelectorAll(`[data-weed="${i}"]`); twin.forEach((t) => t !== el && t.remove());
     if (st.step !== 'weeds') { this.save(); return; }
     const left = 12 - st.weeds.length;
-    if (left > 0) { $('#quest i').textContent = `Осталось: ${left}`; this.save(); return; }
+    this.markWeeds();
+    if (left > 0) { $('#quest i').textContent = left <= 4 ? `Осталось: ${left}. Они отмечены стрелками` : `Осталось: ${left}`; this.save(); return; }
     st.build.clean = true; st.step = 'trust'; this.give({ rep: 3 });
     await wait(450); this.rerender();
     const a = this.world.get('bublik');
@@ -292,6 +329,8 @@ export const game = {
   worldTap(e) {
     if (this.busy) return;
     const st = this.state;
+    const mk = e.target.closest('[data-weedmark]');
+    if (mk) { const el = this.stage.sortLayer.querySelector(`[data-weed="${mk.dataset.weedmark}"]`); if (el) this.pullWeed(+mk.dataset.weedmark, el); else mk.remove(); return; }
     const w = e.target.closest('[data-weed]');
     if (w && !w.closest('.tint')) { if (['weeds', 'trust', 'photo', 'family'].includes(st.step) || st.build.clean === undefined && st.step !== 'feed' && st.step !== 'bed' && st.step !== 'sleep') this.pullWeed(+w.dataset.weed, w); else this.toast({ icon: 'leaf', title: 'Бурьян подождёт', text: this.earlyHint(), ms: 4200 }); return; }
     const h = e.target.closest('[data-hot]');

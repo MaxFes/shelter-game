@@ -147,10 +147,10 @@ export function openCare(game, key) {
     // patience and diminishing returns
     ds.used = ds.used || {};
     const n = ds.used[id] || 0; ds.used[id] = n + 1;
-    const base = { love: 7, like: 5, ok: 3, meh: 1, no: 0, fear: 0 }[pref] || 0;
+    const base = { love: 5, like: 3, ok: 2, meh: 1, no: 0, fear: 0 }[pref] || 0;
     let gain = Math.round(base / (1 + n * 0.8));
     if (!id.startsWith('food_')) ds.patience = Math.max(0, ds.patience - (pref === 'fear' ? 2 : 1));
-    if (opts.habit && !ds.habits.includes(opts.habit)) { ds.habits.push(opts.habit); gain += 5; setTimeout(() => game.discover(key, opts.habit), 900); }
+    if (opts.habit && !ds.habits.includes(opts.habit)) { ds.habits.push(opts.habit); gain += 3; setTimeout(() => game.discover(key, opts.habit), 900); }
     if (opts.bonus) gain += opts.bonus;
     if (pref === 'no') gain = 0;
     game.addTrust(key, gain);

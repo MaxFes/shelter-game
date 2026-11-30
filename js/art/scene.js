@@ -165,6 +165,9 @@ function flowerBox(x, y, w, R, S) {
   return f;
 }
 
+// positions of the weeds in the yard (index is the weed id)
+export const WEEDS = [[4.2, 6.2], [6.3, 7.6], [8.3, 8.6], [7.8, 5.6], [4.6, 8.8], [9.0, 3.6], [3.2, 8.0], [6.0, 5.4], [7.2, 9.2], [5.4, 7.0], [8.9, 6.9], [3.4, 5.6]];
+
 export function buildScene(st) {
   const S = SEASONS[st.season || 'autumn'];
   const c = PAINTS[st.paint || 'terracotta'];
@@ -356,7 +359,7 @@ export function buildScene(st) {
   // weeds (clickable until the yard is cleared)
   if (!B.clean) {
     const Rw = rng(19);
-    const ws = [[4.2, 6.2], [6.3, 7.6], [8.3, 8.6], [7.8, 5.6], [4.6, 8.8], [9.0, 3.6], [3.2, 8.0], [6.0, 5.4], [7.2, 9.2], [5.4, 7.0], [8.9, 6.9], [3.4, 5.6]];
+    const ws = WEEDS;
     ws.forEach(([x, y], i) => { if (!(st.weeds || []).includes(i)) add(x + y, weed(x, y, Rw, i)); });
   }
 

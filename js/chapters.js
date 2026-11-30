@@ -63,7 +63,17 @@ export const chapterMixin = {
     if (ch === 5 && st.dogs.fox && !st.dogs.fox.adopted && st.finds < 4) return { text: 'Сходите с Фоксом на поиск', hint: `Находок: ${st.finds} из 4. Карточка Фокса, «Поиск»` };
     if (ch === 5 && st.finds >= 4 && !st.seen.stranger) return { text: 'Кто-то ждёт вечера', hint: 'Нажмите на дом, чтобы выпить чаю' };
     if ((ch === 4) && res.length && !(st.build.training && st.build.warm)) return { text: 'Город помог. Обустройте приют', hint: 'Вкладка «Развитие»: площадка и тёплый вольер' };
-    if (res.length) return { text: `Завоюйте доверие: ${res.map((k) => this.dname(k)).join(', ')}`, hint: 'Уход, занятия и наблюдение' };
+    if (res.length) {
+      // name the concrete next step for the first dog that is not ready yet
+      const k = res.find((x) => !st.dogs[x].stage) || res[0], d = st.dogs[k], info = DOG_INFO[k], need = info.need || 4;
+      let hint = 'Уход, занятия и наблюдение';
+      if (d.trust < 60) hint = `${this.dname(k)}: доверие ${d.trust} из 60. Уход и занятия каждый день`;
+      else if (d.habits.length < need) {
+        const hm = info.hmap || {}, act = Object.keys(hm).find((a) => HINTS[a] && !/^(как|что)/.test(HINTS[a]) && !d.habits.includes(hm[a]) && (!ACTS[a] || this.actUnlocked(a)) && a !== 'thunder');
+        hint = `${this.dname(k)}: привычки ${d.habits.length} из ${need}. ${act ? 'Попробуйте ' + HINTS[act] : 'Наблюдайте, пробуйте новое'}`;
+      }
+      return { text: `Завоюйте доверие: ${res.map((x) => this.dname(x)).join(', ')}`, hint };
+    }
     return { text: 'Во дворе тихо', hint: 'Ложитесь спать. Утро принесёт новости' };
   },
 
@@ -142,11 +152,13 @@ export const chapterMixin = {
     if (a) { a.locked = false; a.timer = 1; }
     if (score === null) return;
     d.used = d.used || {}; d.used['act_' + kind] = 1; d.patience = Math.max(0, d.patience - 2);
-    this.addTrust(key, [1, 4, 7, 10][score]);
+    this.addTrust(key, [1, 3, 5, 7][score]);
     const habit = (DOG_INFO[key].hmap || {})[kind];
-    if (score >= 2 && habit && !d.habits.includes(habit)) { await wait(500); this.discover(key, habit); this.addTrust(key, 4, true); }
+    // a habit shows on a good attempt, or on any completed attempt from the second try on
+    d.tries = d.tries || {}; d.tries[kind] = (d.tries[kind] || 0) + 1;
+    if ((score >= 2 || (score >= 1 && d.tries[kind] >= 2) || d.tries[kind] >= 3) && habit && !d.habits.includes(habit)) { await wait(500); this.discover(key, habit); this.addTrust(key, 2, true); }
     if (score === 3) this.give({ rep: 1 });
-    if (wantFind && score >= 2) { await wait(900); await this.grantFind(); }
+    if (wantFind && (score >= 1 || d.tries[kind] >= 2)) { await wait(900); await this.grantFind(); }
     this.hud(); this.checkArcs(true); this.quest(); this.save();
   },
 
@@ -195,8 +207,8 @@ export const chapterMixin = {
       if (!st.seen.ch3) return this.startCh3();
       if (!st.dogs.ten && st.day >= (st.seen.ch3day || 0) + 1) return this.tenAppears();
       if (st.dogs.ten && st.dogs.ten.hidden && st.dogs.ten.shy >= 3) return this.tenEnters();
-      if (!st.seen.vetOpen && st.dogs.ten) { st.seen.vetOpen = true; await this.narrate(STORY.vetOpen); this.toast({ icon: 'develop', title: 'Новое в «Развитии»', text: 'Кабинет ветеринара.', ms: 5000 }); return; }
-      if (!st.seen.unseen && st.dogs.raketa && (st.dogs.raketa.adopted || (st.dogs.ten && st.dogs.ten.adopted))) { st.seen.unseen = true; await this.narrate(STORY.starikUnseen); return; }
+      if (!st.seen.vetOpen && st.dogs.ten) { st.seen.vetOpen = true; await this.narrate(STORY.vetOpen); this.toast({ icon: 'develop', title: 'Новое в «Развитии»', text: 'Кабинет ветеринара.', ms: 5000 }); }
+      if (!st.seen.unseen && st.dogs.raketa && (st.dogs.raketa.adopted || (st.dogs.ten && st.dogs.ten.adopted))) { st.seen.unseen = true; await this.narrate(STORY.starikUnseen); }
       if (!left.length && st.dogs.ten) { if (!st.seen.ch3end) { st.seen.ch3end = true; await this.narrate(STORY.ch3end); this.chapterDone(3, 'Те, кого не замечают'); return; } return this.startCh4(); }
     }
     if (ch === 4) {
@@ -209,6 +221,14 @@ export const chapterMixin = {
       if (!left.length) { if (!st.seen.ch6end) { st.seen.ch6end = true; this.chapterDone(6, 'Город друзей'); return; } return this.startCh7(); }
     }
     if (ch >= 8) this.freePlayMorning();
+    // last-resort anti-stall: after three mornings of full trust with a habit still hidden, Anna points it out
+    for (const k of this.residents()) {
+      const d = st.dogs[k], info = DOG_INFO[k]; if (k === 'starik' || d.stage || d.hidden) continue;
+      if (d.trust >= 60 && d.habits.length < (info.need || 4)) {
+        d.wait = (d.wait || 0) + 1;
+        if (d.wait >= 3) { d.wait = 0; const h = Object.keys(info.habits).find((x) => !d.habits.includes(x)); if (h) { setTimeout(() => { if (this.busy || document.querySelector('#scene.show')) return; this.toast({ who: 'anna', title: `Анна про ${CASES[k].acc}`, text: '«Я тут кое-что заметила на осмотре. Запишите себе».', ms: 7000 }); setTimeout(() => { this.discover(k, h); this.checkArcs(true); }, 2500); }, 2600); return; } }
+      }
+    }
     // anti-stall: a dog that already trusts the player but still hides a habit only an event can reveal
     const stuck = this.eventPool().find((e) => e.habit && st.dogs[e.habit[0]].trust >= 55 && !st.dogs[e.habit[0]].stage && !st.dogs[e.habit[0]].habits.includes(e.habit[1]) && st.dogs[e.habit[0]].habits.length < (DOG_INFO[e.habit[0]].need || 4));
     if (stuck) { setTimeout(() => { if (this.busy || document.querySelector('#scene.show')) return; st.events.push(stuck.id); this.give(stuck.reward); this.toast({ who: stuck.who, icon: 'paw', title: stuck.title, text: stuck.text, reward: stuck.reward, ms: 8000 }); setTimeout(() => { this.discover(stuck.habit[0], stuck.habit[1]); this.checkArcs(true); }, 3200); }, 3000); return; }
